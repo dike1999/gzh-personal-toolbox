@@ -35,7 +35,7 @@ let win: BrowserWindow | null = null
 
 function createWindow() {
   win = new BrowserWindow({
-    title: '虚拟打印工具',
+    title: '个人工具箱',
     width: 1180,
     height: 820,
     minWidth: 900,

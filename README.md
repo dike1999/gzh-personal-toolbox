@@ -1,34 +1,57 @@
-# PDF Watermark Remover
+# 个人工具箱（Personal Toolbox）
 
 [![release](https://img.shields.io/github/v/release/dike1999/pdf-printer)](https://github.com/dike1999/pdf-printer/releases)
 [![license](https://img.shields.io/github/license/dike1999/pdf-printer)](LICENSE)
 
-基于 Electron 的 PDF 浮层水印检测与清理工具：左侧内嵌 Chromium PDF 查看器，右侧是「打印」面板，保存后输出清理后的 PDF 与检测报告。
+基于 Electron 的个人桌面工具箱：左侧工具轨切换不同小工具，右侧是当前工具的工作区。每个工具独立演进，持续扩展。
+
+当前首个模块为「虚拟打印工具」：批量处理 PDF（单个 / 多个文件 / 递归扫描整个文件夹），可选覆盖原文件或添加后缀另存新文件，并输出逐文件检测报告。
 
 ![界面截图](docs/screenshot.png)
 
-## 功能
+## 工具箱
+
+顶栏左侧是工具轨，点击切换小工具；尚未开放的模块也会明确标注「待开放」。
+
+| 模块 | 状态 | 说明 |
+| --- | --- | --- |
+| 虚拟打印工具 | 可用 | 批量 PDF 虚拟打印 / 水印清理 |
+| 水印文件虚拟打印 | 待开放 | — |
+| 密文 | 待开放 | — |
+| 自动识别并重命名 | 待开放 | — |
+| 自动打水印 | 待开放 | — |
+
+## 虚拟打印工具
+
+### 功能
 
 - 自动移除 `/Subtype /Watermark` 注释水印
 - 自动关闭名称命中 `watermark / 水印 / logo / confidential` 的 OCG 图层
 - 未检测到水印也会输出副本，不会中断流程
+- 输入支持单个文件、多选文件，或递归包含子文件夹的整个目录
+- 保存方式二选一：覆盖原文件，或添加可编辑后缀另存新文件（可指定统一输出目录）
+- 文件列表点击即切换左侧预览；分栏宽度可拖拽调整
+- 处理记录保留在通知历史中，可按时间回看每一次运行
 - 保存后输出「检测报告」，逐项列出：
   - 注释型水印：数量、页码、是否全部移除
   - 图层型水印：图层名、是否写入 `OFF`
   - 输出残留校验：重新解析产物，确认没有残留
   - 文字 / 图片浮层水印：当前版本未实现检测，明确标记而非静默通过
   - 页数校验：输出与源文件一致
-- 输出 `原名_cleaned.pdf`，同名自动追加序号，不覆盖原文件
 - 先写临时文件再 rename；失败不产生半成品
 - 加密 PDF 直接拒绝并说明原因；带数字签名的 PDF 检测后给出警告，仍可继续处理 / 打印，输出会移除 `SigFlags` / 签名字段并把签名 Widget 降级为普通图章，电子章外观保留、原签名失效
-- 可选「使用系统对话框进行打印」：走 Chromium 查看器 + 系统打印，手动另存为 PDF
 
-## 能力边界
+### 能力边界
 
 - 当前只处理**注释型**与**图层型**水印；文字 / 图片浮层水印需要后续接入文本层检测与人工确认。
 - 图层水印采用「关闭图层」而非删除内容，保证不误删正文。
-- 系统打印路径无法自动校验用户另存的产物，界面会明确提示。
 - 电子章 / 数字签名导致 Acrobat 报错的结构分析与虚拟打印对比见 [docs/signature-vs-print.md](docs/signature-vs-print.md)。
+
+## 界面与设置
+
+- 主题：深色（Console graphite）/ 暖色（暖纸色板），跟随应用持久化
+- 左右分栏宽度可拖拽、双击复位，宽度持久化
+- 左下角「设置」为统一入口，后续语言、默认目录等选项会继续加入
 
 ## 下载
 
@@ -36,10 +59,10 @@
 
 | 平台 | 产物 |
 | --- | --- |
-| Windows x64 | `PDF Watermark Remover-<version>-win-x64-Setup.exe`（安装版） |
-| Windows x64 | `PDF Watermark Remover-<version>-win-x64.zip`（免安装） |
-| macOS Apple Silicon | `PDF Watermark Remover-<version>-mac-arm64.dmg` |
-| macOS Intel | `PDF Watermark Remover-<version>-mac-x64.dmg` |
+| Windows x64 | `个人工具箱-<version>-win-x64-Setup.exe`（安装版） |
+| Windows x64 | `个人工具箱-<version>-win-x64.zip`（免安装） |
+| macOS Apple Silicon | `个人工具箱-<version>-mac-arm64.dmg` |
+| macOS Intel | `个人工具箱-<version>-mac-x64.dmg` |
 | macOS | 对应 `.zip` 免安装版 |
 
 安装包未签名：macOS 首次打开需右键「打开」，Windows 会触发 SmartScreen，选择「更多信息 → 仍要运行」。
@@ -97,7 +120,7 @@ electron/
   preload.ts             contextBridge 白名单 API
   pdf/processor.ts       水印检测、清理、原子写出与残留校验
 src/
-  App.tsx                打印面板 UI 与检测报告
+  App.tsx                工具箱外壳、工具切换、虚拟打印面板与检测报告
   shared/types.ts        主进程与渲染端共享类型
 scripts/
   ensure-npm.mjs         安装前校验包管理器
