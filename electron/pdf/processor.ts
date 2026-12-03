@@ -33,11 +33,73 @@ function decodePdfText(value: unknown): string {
 }
 
 function findSignedFlag(doc: PDFDocument): boolean {
+  if (hasSignatureObjects(doc)) return true
   const acroForm = doc.catalog.get(PDFName.of('AcroForm'))
   if (!(acroForm instanceof PDFDict)) return false
   const sigFlags = acroForm.get(PDFName.of('SigFlags'))
   if (!(sigFlags instanceof PDFNumber)) return false
   return (sigFlags.asNumber() & 1) === 1
+}
+
+function isSignatureField(entry: unknown): boolean {
+  return entry instanceof PDFDict && entry.get(PDFName.of('FT'))?.toString() === '/Sig'
+}
+
+function hasSignatureObjects(doc: PDFDocument): boolean {
+  const acroForm = doc.catalog.get(PDFName.of('AcroForm'))
+  if (acroForm instanceof PDFDict) {
+    const fields = acroForm.get(PDFName.of('Fields'))
+    if (fields instanceof PDFArray) {
+      for (let i = 0; i < fields.size(); i += 1) {
+        if (isSignatureField(doc.context.lookup(fields.get(i)))) return true
+      }
+    }
+  }
+
+  for (const page of doc.getPages()) {
+    const annots = page.node.Annots()
+    if (!annots) continue
+    for (let i = 0; i < annots.size(); i += 1) {
+      if (isSignatureField(doc.context.lookup(annots.get(i)))) return true
+    }
+  }
+
+  return false
+}
+
+function stripSignatureObjects(doc: PDFDocument): void {
+  const acroForm = doc.catalog.get(PDFName.of('AcroForm'))
+  if (acroForm instanceof PDFDict) {
+    if (acroForm.has(PDFName.of('SigFlags'))) {
+      acroForm.delete(PDFName.of('SigFlags'))
+    }
+
+    const fields = acroForm.get(PDFName.of('Fields'))
+    if (fields instanceof PDFArray) {
+      for (let i = fields.size() - 1; i >= 0; i -= 1) {
+        if (isSignatureField(doc.context.lookup(fields.get(i)))) fields.remove(i)
+      }
+    }
+  }
+
+  for (const page of doc.getPages()) {
+    const annots = page.node.Annots()
+    if (!annots) continue
+    for (let i = 0; i < annots.size(); i += 1) {
+      const annot = doc.context.lookup(annots.get(i))
+      if (!(annot instanceof PDFDict) || !isSignatureField(annot)) continue
+
+      annot.delete(PDFName.of('FT'))
+      annot.delete(PDFName.of('V'))
+      annot.delete(PDFName.of('T'))
+      annot.set(PDFName.of('Subtype'), PDFName.of('Stamp'))
+      annot.set(PDFName.of('F'), PDFNumber.of(4))
+    }
+  }
+
+  if (doc.catalog.has(PDFName.of('Perms'))) {
+    doc.catalog.delete(PDFName.of('Perms'))
+  }
 }
 
 function removeWatermarkAnnotations(doc: PDFDocument): {
@@ -212,6 +274,7 @@ export async function processPdf(
   const startedAt = Date.now()
 
   const { doc, signed } = await loadPdf(inputPath)
+  if (signed) stripSignatureObjects(doc)
 
   const pageCount = doc.getPageCount()
   const detected = scanWatermarkAnnotations(doc)
@@ -225,6 +288,7 @@ export async function processPdf(
   let saved: Uint8Array
   let remainingAnnotations = 0
   let enabledLayers: string[] = []
+  let outputSigned = false
   try {
     saved = await doc.save({ useObjectStreams: false })
     await fs.writeFile(tempPath, saved)
@@ -237,6 +301,7 @@ export async function processPdf(
     }
     remainingAnnotations = scanWatermarkAnnotations(check).count
     enabledLayers = enabledWatermarkLayers(check)
+    outputSigned = findSignedFlag(check)
     await fs.rename(tempPath, outputPath)
   } catch (error) {
     await fs.rm(tempPath, { force: true }).catch(() => undefined)
@@ -248,10 +313,12 @@ export async function processPdf(
     {
       id: 'signature',
       label: '数字签名',
-      status: signed ? 'warn' : 'info',
-      detail: signed
-        ? '检测到数字签名。本次处理 / 打印会重建 PDF 结构，原签名将失效，请确认业务上可接受'
-        : '未检测到',
+      status: !signed ? 'info' : outputSigned ? 'error' : 'warn',
+      detail: !signed
+        ? '未检测到'
+        : outputSigned
+          ? '输出文件仍残留签名结构，需要排查'
+          : '源文件带数字签名；输出已剥离签名结构，原签名失效，二次检测不会再识别为已签名',
     },
     {
       id: 'annotation',
@@ -302,6 +369,7 @@ export async function processPdf(
     outputName: path.basename(outputPath),
     pageCount,
     hasSignature: signed,
+    outputHasSignature: outputSigned,
     detectedAnnotations: detected.count,
     detectedAnnotationPages: detected.pages,
     removedAnnotations: annotations.removed,

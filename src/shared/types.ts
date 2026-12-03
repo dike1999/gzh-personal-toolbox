@@ -25,6 +25,7 @@ export interface PdfRunResult {
   outputName: string
   pageCount: number
   hasSignature: boolean
+  outputHasSignature: boolean
   detectedAnnotations: number
   detectedAnnotationPages: number[]
   removedAnnotations: number
