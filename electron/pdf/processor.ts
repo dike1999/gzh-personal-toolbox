@@ -79,6 +79,9 @@ function stripSignatureObjects(doc: PDFDocument): void {
       for (let i = fields.size() - 1; i >= 0; i -= 1) {
         if (isSignatureField(doc.context.lookup(fields.get(i)))) fields.remove(i)
       }
+      if (fields.size() === 0) {
+        doc.catalog.delete(PDFName.of('AcroForm'))
+      }
     }
   }
 
@@ -267,9 +270,9 @@ async function pickOutputPath(outputDir: string, inputName: string): Promise<str
   throw new PdfProcessError('io', '输出目录中同名文件过多，无法生成新文件名')
 }
 
-export async function processPdf(
+export async function processPdfTo(
   inputPath: string,
-  outputDir: string,
+  outputPath: string,
 ): Promise<PdfRunResult> {
   const startedAt = Date.now()
 
@@ -282,7 +285,6 @@ export async function processPdf(
   const layers = collectWatermarkLayers(doc)
   disableLayers(doc, layers.refs)
 
-  const outputPath = await pickOutputPath(outputDir, inputPath)
   const tempPath = `${outputPath}.${process.pid}.tmp`
 
   let saved: Uint8Array
@@ -382,6 +384,14 @@ export async function processPdf(
     durationMs: Date.now() - startedAt,
     outputBytes: saved.byteLength,
   }
+}
+
+export async function processPdf(
+  inputPath: string,
+  outputDir: string,
+): Promise<PdfRunResult> {
+  const outputPath = await pickOutputPath(outputDir, inputPath)
+  return processPdfTo(inputPath, outputPath)
 }
 
 async function loadPdf(inputPath: string): Promise<{

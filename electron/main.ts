@@ -2,11 +2,14 @@ import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
-import { PdfProcessError, inspectPdf, processPdf } from './pdf/processor'
+import { PdfProcessError, inspectPdf, processPdfTo } from './pdf/processor'
 import type {
+  PdfBatchItem,
+  PdfBatchResponse,
   PdfFileInfo,
+  PdfFolderPickResult,
   PdfInspectResponse,
-  PdfRunResponse,
+  PdfOutputOptions,
 } from '../src/shared/types'
 
 protocol.registerSchemesAsPrivileged([
@@ -32,7 +35,7 @@ let win: BrowserWindow | null = null
 
 function createWindow() {
   win = new BrowserWindow({
-    title: 'PDF 水印清理 · 单文件 Demo',
+    title: '虚拟打印工具',
     width: 1180,
     height: 820,
     minWidth: 900,
@@ -63,10 +66,48 @@ function parentWindow(sender: Electron.WebContents): BrowserWindow | undefined {
   return BrowserWindow.fromWebContents(sender) ?? undefined
 }
 
-ipcMain.handle('pdf:pick-file', async (event): Promise<PdfFileInfo | null> => {
+async function toFileInfo(filePath: string, root?: string): Promise<PdfFileInfo> {
+  const stat = await fs.stat(filePath)
+  const info: PdfFileInfo = {
+    path: filePath,
+    name: path.basename(filePath),
+    size: stat.size,
+  }
+  if (root) info.relativePath = path.relative(root, filePath)
+  return info
+}
+
+async function collectPdfFiles(root: string): Promise<PdfFileInfo[]> {
+  const found: string[] = []
+
+  async function walk(dir: string): Promise<void> {
+    let entries: import('node:fs').Dirent[]
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        await walk(full)
+      } else if (entry.isFile() && /\.pdf$/i.test(entry.name)) {
+        found.push(full)
+      }
+    }
+  }
+
+  await walk(root)
+  found.sort((a, b) => a.localeCompare(b, 'zh-CN'))
+  return Promise.all(found.map((filePath) => toFileInfo(filePath, root)))
+}
+
+ipcMain.handle('pdf:pick-files', async (event): Promise<PdfFileInfo[]> => {
   const dialogOptions: Electron.OpenDialogOptions = {
-    title: '选择要处理的 PDF',
-    properties: ['openFile'],
+    title: '选择要处理的 PDF（可多选）',
+    properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'PDF 文件', extensions: ['pdf'] }],
   }
   const parent = parentWindow(event.sender)
@@ -74,16 +115,31 @@ ipcMain.handle('pdf:pick-file', async (event): Promise<PdfFileInfo | null> => {
     ? await dialog.showOpenDialog(parent, dialogOptions)
     : await dialog.showOpenDialog(dialogOptions)
 
-  const filePath = result.filePaths[0]
-  if (result.canceled || !filePath) return null
+  if (result.canceled || result.filePaths.length === 0) return []
+  return Promise.all(result.filePaths.map((filePath) => toFileInfo(filePath)))
+})
 
-  const stat = await fs.stat(filePath)
-  return { path: filePath, name: path.basename(filePath), size: stat.size }
+ipcMain.handle('pdf:pick-folder', async (event): Promise<PdfFolderPickResult> => {
+  const dialogOptions: Electron.OpenDialogOptions = {
+    title: '选择包含 PDF 的文件夹（含子文件夹）',
+    properties: ['openDirectory'],
+  }
+  const parent = parentWindow(event.sender)
+  const result = parent
+    ? await dialog.showOpenDialog(parent, dialogOptions)
+    : await dialog.showOpenDialog(dialogOptions)
+
+  const folderPath = result.filePaths[0]
+  if (result.canceled || !folderPath) {
+    return { canceled: true, folderPath: '', files: [] }
+  }
+
+  return { canceled: false, folderPath, files: await collectPdfFiles(folderPath) }
 })
 
 ipcMain.handle('pdf:pick-output-dir', async (event): Promise<string | null> => {
   const dialogOptions: Electron.OpenDialogOptions = {
-    title: '选择输出目录',
+    title: '选择另存为新文件的目录',
     properties: ['openDirectory', 'createDirectory'],
   }
   const parent = parentWindow(event.sender)
@@ -91,25 +147,106 @@ ipcMain.handle('pdf:pick-output-dir', async (event): Promise<string | null> => {
     ? await dialog.showOpenDialog(parent, dialogOptions)
     : await dialog.showOpenDialog(dialogOptions)
 
-  if (result.canceled || !result.filePaths[0]) return null
-  return result.filePaths[0]
+  return result.canceled ? null : (result.filePaths[0] ?? null)
 })
 
+function sanitizeSuffix(raw: string): string {
+  const cleaned = raw.trim().replace(/[\\/:*?"<>|]/g, '')
+  if (!cleaned) return ''
+  return cleaned.startsWith('-') || cleaned.startsWith('_') ? cleaned : `-${cleaned}`
+}
+
+async function resolveOutputPath(
+  inputPath: string,
+  options: PdfOutputOptions,
+): Promise<string> {
+  if (options.outputMode === 'overwrite') return inputPath
+
+  const suffix = sanitizeSuffix(options.suffix)
+  if (!suffix) throw new PdfProcessError('invalid', '请填写输出后缀，例如 -已处理')
+
+  const dir = options.outputDir?.trim() || path.dirname(inputPath)
+  try {
+    const stat = await fs.stat(dir)
+    if (!stat.isDirectory()) throw new Error('not a directory')
+  } catch {
+    throw new PdfProcessError('io', '输出文件夹不存在，请重新选择')
+  }
+  const base = path.basename(inputPath, path.extname(inputPath))
+  for (let attempt = 0; attempt < 1000; attempt += 1) {
+    const tail = attempt === 0 ? '' : `_${attempt}`
+    const candidate = path.join(dir, `${base}${suffix}${tail}.pdf`)
+    try {
+      await fs.access(candidate)
+    } catch {
+      return candidate
+    }
+  }
+  throw new PdfProcessError('io', '同名输出文件过多，无法生成新文件名')
+}
+
 ipcMain.handle(
-  'pdf:run',
-  async (_event, inputPath: unknown, outputDir: unknown): Promise<PdfRunResponse> => {
-    if (typeof inputPath !== 'string' || typeof outputDir !== 'string') {
-      return { ok: false, code: 'invalid', message: '参数不合法' }
+  'pdf:run-batch',
+  async (
+    _event,
+    inputPaths: unknown,
+    options: unknown,
+  ): Promise<PdfBatchResponse> => {
+    if (
+      !Array.isArray(inputPaths) ||
+      inputPaths.length === 0 ||
+      inputPaths.some((item) => typeof item !== 'string' || !item)
+    ) {
+      return { ok: false, code: 'invalid', message: '请先选择要处理的 PDF 文件' }
     }
 
-    try {
-      const result = await processPdf(inputPath, outputDir)
-      return { ok: true, result }
-    } catch (error) {
-      if (error instanceof PdfProcessError) {
-        return { ok: false, code: error.code, message: error.message }
+    const raw = (options ?? {}) as Partial<PdfOutputOptions>
+    if (raw.outputMode !== 'overwrite' && raw.outputMode !== 'suffix') {
+      return { ok: false, code: 'invalid', message: '请选择保存方式' }
+    }
+    const outputOptions: PdfOutputOptions = {
+      outputMode: raw.outputMode,
+      suffix: typeof raw.suffix === 'string' ? raw.suffix : '',
+      outputDir: typeof raw.outputDir === 'string' ? raw.outputDir : '',
+    }
+
+    const startedAt = Date.now()
+    const items: PdfBatchItem[] = []
+
+    for (const inputPath of inputPaths as string[]) {
+      const inputName = path.basename(inputPath)
+      try {
+        const outputPath = await resolveOutputPath(inputPath, outputOptions)
+        const result = await processPdfTo(inputPath, outputPath)
+        items.push({
+          inputPath,
+          inputName,
+          ok: true,
+          outputPath,
+          result,
+        })
+      } catch (error) {
+        const code =
+          error instanceof PdfProcessError ? error.code : ('unknown' as const)
+        items.push({
+          inputPath,
+          inputName,
+          ok: false,
+          code,
+          message: (error as Error).message,
+        })
       }
-      return { ok: false, code: 'unknown', message: (error as Error).message }
+    }
+
+    return {
+      ok: true,
+      result: {
+        total: items.length,
+        succeeded: items.filter((item) => item.ok).length,
+        failed: items.filter((item) => !item.ok).length,
+        items,
+        durationMs: Date.now() - startedAt,
+      },
     }
   },
 )
