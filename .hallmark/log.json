@@ -1,0 +1,25 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "theme": "console",
+  "shape": "left tool rail, preview/settings split",
+  "hero": "kept",
+  "nav": "left rail of five tools",
+  "footer": "rail status foot",
+  "imagery": "the real PDF preview",
+  "photos": 0,
+  "sections": [
+   "tool rail",
+   "workspace head",
+   "pdf preview",
+   "settings",
+   "run ledger"
+  ],
+  "signature": "the batch run ledger",
+  "waived": [],
+  "prompt": "personal toolbox with switchable utilities such as virtual printing",
+  "date": "2026-12-03"
+ }
+]

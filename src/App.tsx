@@ -29,6 +29,13 @@ const TOOLS = [
   { id: 'auto-watermark', name: '自动打水印' },
 ]
 
+type ThemeName = 'dark' | 'warm'
+
+const THEMES: Array<{ id: ThemeName; label: string }> = [
+  { id: 'dark', label: '深色' },
+  { id: 'warm', label: '暖色' },
+]
+
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -46,9 +53,46 @@ function dirOf(filePath: string): string {
   return index > 0 ? filePath.slice(0, index) : ''
 }
 
+function BellIcon() {
+  return (
+    <svg
+      width="17"
+      height="17"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+      <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+    </svg>
+  )
+}
+
+function GearIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 .9 1.7 1.7 0 0 0-1.7 1.5l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.5-1.7 1.7 1.7 0 0 0-.9-1 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-.9-1 1.7 1.7 0 0 0-1.5-1.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-.9 1.7 1.7 0 0 0 0-1.5V2.0a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 .9 1h.2a1.7 1.7 0 0 0 1 1 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.2a1.7 1.7 0 0 0 .9 1 1.7 1.7 0 0 0 1.5 0l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9.3Z" />
+    </svg>
+  )
+}
+
 function App() {
   const [toolIndex, setToolIndex] = useState(0)
-  const [toolMenuOpen, setToolMenuOpen] = useState(false)
   const [inputMode, setInputMode] = useState<'files' | 'folder'>('files')
   const [files, setFiles] = useState<PdfFileInfo[]>([])
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
@@ -64,6 +108,16 @@ function App() {
   const [reportOpen, setReportOpen] = useState(true)
   const [history, setHistory] = useState<RunRecord[]>([])
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+  const [theme, setTheme] = useState<ThemeName>(() =>
+    localStorage.getItem('toolbox.theme') === 'warm' ? 'warm' : 'dark',
+  )
+  const [settingsWidth, setSettingsWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('toolbox.settingsWidth'))
+    return Number.isFinite(saved) && saved >= 320 ? saved : 440
+  })
+  const [draggingSplit, setDraggingSplit] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [notice, setNotice] = useState('')
 
@@ -72,17 +126,91 @@ function App() {
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
   const activeTool = TOOLS[toolIndex]
   const isVirtualPrint = activeTool.id === 'virtual-print'
+  const activeTheme = THEMES.find((item) => item.id === theme) ?? THEMES[0]
 
   useEffect(() => {
-    if (!toolMenuOpen) return
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('toolbox.theme', theme)
+  }, [theme])
+
+  useEffect(() => {
+    document.title = activeTool.name
+  }, [activeTool])
+
+  useEffect(() => {
+    localStorage.setItem('toolbox.settingsWidth', String(settingsWidth))
+  }, [settingsWidth])
+
+  function clampSettingsWidth(next: number): number {
+    const body = document.querySelector('.workspace-body')
+    const max = body
+      ? Math.max(340, body.getBoundingClientRect().width - 280)
+      : 680
+    return Math.round(Math.min(Math.max(next, 340), max))
+  }
+
+  useEffect(() => {
+    function handleResize() {
+      if (window.innerWidth <= 860) return
+      setSettingsWidth((prev) => clampSettingsWidth(prev))
+    }
+    handleResize()
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  function handleSplitterPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return
+    const splitter = event.currentTarget
+    const body = splitter.parentElement
+    if (!body) return
+    const rect = body.getBoundingClientRect()
+    const startX = event.clientX
+    const startWidth = settingsWidth
+    splitter.setPointerCapture(event.pointerId)
+    setDraggingSplit(true)
+
+    function handleMove(moveEvent: PointerEvent) {
+      const delta = startX - moveEvent.clientX
+      const max = Math.max(340, rect.width - 280)
+      setSettingsWidth(
+        Math.round(Math.min(Math.max(startWidth + delta, 340), max)),
+      )
+    }
+
+    function finish() {
+      setDraggingSplit(false)
+      splitter.removeEventListener('pointermove', handleMove)
+      splitter.removeEventListener('pointerup', finish)
+      splitter.removeEventListener('pointercancel', finish)
+      if (splitter.hasPointerCapture(event.pointerId)) {
+        splitter.releasePointerCapture(event.pointerId)
+      }
+    }
+
+    splitter.addEventListener('pointermove', handleMove)
+    splitter.addEventListener('pointerup', finish)
+    splitter.addEventListener('pointercancel', finish)
+  }
+
+  function handleSplitterKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    setSettingsWidth((prev) =>
+      clampSettingsWidth(prev + (event.key === 'ArrowLeft' ? 24 : -24)),
+    )
+  }
+
+  useEffect(() => {
+    if (!settingsOpen) return
     function handleOutsideClick(event: MouseEvent) {
-      if (!(event.target as Element).closest('.tool-menu-wrap')) {
-        setToolMenuOpen(false)
+      if (!(event.target as Element).closest('.settings-wrap')) {
+        setSettingsOpen(false)
       }
     }
     document.addEventListener('mousedown', handleOutsideClick)
     return () => document.removeEventListener('mousedown', handleOutsideClick)
-  }, [toolMenuOpen])
+  }, [settingsOpen])
 
   useEffect(() => {
     setBatch(null)
@@ -210,49 +338,126 @@ function App() {
         }。`
 
   return (
-    <div className="print-window">
-      <div className="print-body">
-        <section className="preview-pane">
-          <div className="tool-switcher">
-            <div className="tool-menu-wrap">
+    <div className="app-shell">
+      <aside className="tool-rail">
+        <div className="rail-brand">
+          <span className="rail-mark">KT</span>
+          <span className="rail-name">个人工具箱</span>
+        </div>
+
+        <nav className="tool-nav" aria-label="小工具列表">
+          {TOOLS.map((tool, index) => {
+            const active = index === toolIndex
+            const open = tool.id === 'virtual-print'
+            return (
               <button
-                className={`tool-toggle${toolMenuOpen ? ' open' : ''}`}
-                onClick={() => setToolMenuOpen((prev) => !prev)}
+                key={tool.id}
+                className={`tool-entry${active ? ' is-active' : ''}`}
+                onClick={() => setToolIndex(index)}
                 disabled={running}
-                title="切换小工具"
+                aria-current={active ? 'page' : undefined}
               >
-                <span className="tool-caret" />
+                <span className="tool-entry-index">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <span className="tool-entry-name">{tool.name}</span>
+                {!open && <span className="tool-entry-state">待开放</span>}
               </button>
-              {toolMenuOpen && (
-                <ul className="tool-menu">
-                  {TOOLS.map((tool, index) => (
-                    <li key={tool.id}>
+            )
+          })}
+        </nav>
+
+        <div
+          className="settings-wrap"
+          onMouseEnter={() => setSettingsOpen(true)}
+          onMouseLeave={() => {
+            setSettingsOpen(false)
+            setThemeMenuOpen(false)
+          }}
+        >
+          <button
+            className={`settings-trigger${settingsOpen ? ' is-open' : ''}`}
+            onClick={() => setSettingsOpen(true)}
+            aria-expanded={settingsOpen}
+          >
+            <GearIcon />
+            <span>设置</span>
+          </button>
+
+          {settingsOpen && (
+            <div className="settings-menu">
+              <div
+                className="settings-theme"
+                onMouseEnter={() => setThemeMenuOpen(true)}
+                onMouseLeave={() => setThemeMenuOpen(false)}
+              >
+                <button
+                  className="settings-row"
+                  onClick={() => setThemeMenuOpen((prev) => !prev)}
+                  aria-expanded={themeMenuOpen}
+                >
+                  <span className="settings-row-label">主题</span>
+                  <span className="settings-row-value">
+                    {activeTheme.label}
+                    <span
+                      className={`settings-chevron${themeMenuOpen ? ' is-open' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </span>
+                </button>
+
+                {themeMenuOpen && (
+                  <div className="settings-sub">
+                    {THEMES.map((item) => (
                       <button
-                        className={`tool-menu-item${index === toolIndex ? ' active' : ''}`}
+                        key={item.id}
+                        className={`settings-option${item.id === theme ? ' is-active' : ''}`}
                         onClick={() => {
-                          setToolIndex(index)
-                          setToolMenuOpen(false)
+                          setTheme(item.id)
+                          setThemeMenuOpen(false)
                         }}
                       >
-                        <span className="tool-menu-check">
-                          {index === toolIndex ? '✓' : ''}
-                        </span>
-                        {tool.name}
+                        <span>{item.label}</span>
+                        {item.id === theme && <span aria-hidden="true">✓</span>}
                       </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-            <span className="tool-name">{activeTool.name}</span>
-          </div>
+          )}
+        </div>
+      </aside>
 
-          <div className="preview-stage">
+      <main className="workspace">
+        <header className="workspace-head">
+          <div className="workspace-title">
+            <h1>{activeTool.name}</h1>
+            <span className="workspace-sub">
+              {isVirtualPrint
+                ? files.length > 0
+                  ? `${files.length} 个文件 · ${formatSize(totalBytes)}`
+                  : '未选择文件'
+                : '功能开发中'}
+            </span>
+          </div>
+          {isVirtualPrint && previewFile && pageCount ? (
+            <span className="workspace-reading">{pageCount} 页</span>
+          ) : null}
+        </header>
+
+        <div
+          className={`workspace-body${draggingSplit ? ' is-resizing' : ''}`}
+          style={{ '--settings-width': `${settingsWidth}px` } as React.CSSProperties}
+        >
+          <section className="preview-pane">
             {!isVirtualPrint ? (
               <div className="preview-empty">
-                <div className="preview-empty-icon">{activeTool.name.slice(0, 2)}</div>
-                <p>{activeTool.name}</p>
-                <span>该工具暂未开放</span>
+                <span className="preview-empty-code">{activeTool.name}</span>
+                <p className="preview-empty-title">模块待开放</p>
+                <span className="preview-empty-hint">
+                  该小工具尚未接入处理流程
+                </span>
               </div>
             ) : previewFile ? (
               <iframe
@@ -263,197 +468,203 @@ function App() {
               />
             ) : (
               <div className="preview-empty">
-                <div className="preview-empty-icon">PDF</div>
-                <p>选择 PDF 文件或文件夹后在这里预览</p>
-                <span>支持单个、多个文件，以及含子文件夹的整个文件夹</span>
+                <span className="preview-empty-code">PDF</span>
+                <p className="preview-empty-title">还没有待预览的文件</p>
+                <span className="preview-empty-hint">
+                  选择单个、多个 PDF，或一个包含子文件夹的整个目录
+                </span>
               </div>
             )}
-          </div>
-        </section>
+          </section>
 
-        {isVirtualPrint ? (
-          <section className="settings-pane">
-          <header className="settings-head">
-            <h1>虚拟打印工具</h1>
-            <span className="page-count">
-              {files.length > 0
-                ? `${files.length} 个 PDF · ${formatSize(totalBytes)}`
-                : previewFile && pageCount
-                  ? `${pageCount} 页`
-                  : ''}
-            </span>
-          </header>
+          <div
+            className={`splitter${draggingSplit ? ' is-dragging' : ''}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖动调整设置面板宽度"
+            tabIndex={0}
+            onPointerDown={handleSplitterPointerDown}
+            onKeyDown={handleSplitterKeyDown}
+            onLostPointerCapture={() => setDraggingSplit(false)}
+            onDoubleClick={() => setSettingsWidth(clampSettingsWidth(440))}
+          />
 
-          <div className="field-block">
-            <div className="field-label-row">
-              <span className="setting-label">选择文件</span>
-              <div className="segmented">
-                <button
-                  className={inputMode === 'files' ? 'active' : ''}
-                  onClick={handlePickFiles}
-                  disabled={running}
-                >
-                  单个 / 多个文件
-                </button>
-                <button
-                  className={inputMode === 'folder' ? 'active' : ''}
-                  onClick={handlePickFolder}
-                  disabled={running}
-                >
-                  整个文件夹
-                </button>
-              </div>
-            </div>
-
-            <div className="pick-summary">
-              {inputMode === 'folder' ? (
-                folderPath ? (
-                  <span className="pick-path">
-                    {folderPath} · {files.length} 个 PDF
-                  </span>
-                ) : (
-                  <span className="pick-placeholder">选择文件夹，自动包含子文件夹中的 PDF</span>
-                )
-              ) : files.length > 0 ? (
-                <span className="pick-path">
-                  {files.length === 1 ? files[0].name : `共 ${files.length} 个文件`}
-                </span>
-              ) : (
-                <span className="pick-placeholder">选择一个或多个 PDF 文件</span>
-              )}
-            </div>
-          </div>
-
-          {files.length > 0 && (
-            <ul className="file-list">
-              {files.map((file) => (
-                <li
-                  key={file.path}
-                  className={`file-item${file.path === previewFile?.path ? ' selected' : ''}`}
-                  onClick={() => setSelectedPath(file.path)}
-                >
-                  <span className="file-item-name" title={file.path}>
-                    {file.relativePath || file.name}
-                  </span>
-                  <span className="file-item-size">{formatSize(file.size)}</span>
-                  <button
-                    className="file-item-remove"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      handleRemoveFile(file.path)
-                    }}
-                    disabled={running}
-                    title="移除"
-                  >
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="field-block">
-            <span className="setting-label">保存</span>
-
-            <div className="save-options">
-              <label
-                className={`save-card${outputMode === 'overwrite' ? ' checked' : ''}`}
-              >
-                <input
-                  type="radio"
-                  name="output-mode"
-                  checked={outputMode === 'overwrite'}
-                  onChange={() => setOutputMode('overwrite')}
-                  disabled={running}
-                />
-                <span className="save-card-text">覆盖原文件</span>
-              </label>
-
-              <div className="save-right">
-                <label
-                  className={`save-card${outputMode === 'suffix' ? ' checked' : ''}`}
-                >
-                  <input
-                    type="radio"
-                    name="output-mode"
-                    checked={outputMode === 'suffix'}
-                    onChange={() => setOutputMode('suffix')}
-                    disabled={running}
-                  />
-                  <span className="save-card-text">添加后缀</span>
-                </label>
-
-                <div
-                  className={`save-card suffix${outputMode === 'suffix' ? '' : ' disabled'}`}
-                >
-                  <span className="save-card-text">后缀名</span>
-                  <input
-                    className="suffix-input"
-                    value={suffix}
-                    onChange={(event) => setSuffix(event.target.value)}
-                    placeholder="-已处理"
-                    disabled={running || outputMode !== 'suffix'}
-                  />
+          {isVirtualPrint ? (
+            <section className="settings-pane">
+              <div className="field-block">
+                <div className="field-label-row">
+                  <span className="setting-label">选择文件</span>
+                  <div className="segmented">
+                    <button
+                      className={inputMode === 'files' ? 'is-active' : ''}
+                      onClick={handlePickFiles}
+                      disabled={running}
+                    >
+                      单个 / 多个文件
+                    </button>
+                    <button
+                      className={inputMode === 'folder' ? 'is-active' : ''}
+                      onClick={handlePickFolder}
+                      disabled={running}
+                    >
+                      整个文件夹
+                    </button>
+                  </div>
                 </div>
 
+                <div className="pick-summary">
+                  {inputMode === 'folder' ? (
+                    folderPath ? (
+                      <span className="pick-path">
+                        {folderPath}
+                        <span className="pick-count">{files.length} 个 PDF</span>
+                      </span>
+                    ) : (
+                      <span className="pick-placeholder">
+                        选择文件夹，自动包含子文件夹中的 PDF
+                      </span>
+                    )
+                  ) : files.length > 0 ? (
+                    <span className="pick-path">
+                      {files.length === 1 ? files[0].name : `共 ${files.length} 个文件`}
+                    </span>
+                  ) : (
+                    <span className="pick-placeholder">选择一个或多个 PDF 文件</span>
+                  )}
+                </div>
+              </div>
+
+              {files.length > 0 && (
+                <ul className="file-list">
+                  {files.map((file) => (
+                    <li
+                      key={file.path}
+                      className={`file-item${file.path === previewFile?.path ? ' is-selected' : ''}`}
+                      onClick={() => setSelectedPath(file.path)}
+                    >
+                      <span className="file-item-name" title={file.path}>
+                        {file.relativePath || file.name}
+                      </span>
+                      <span className="file-item-size">{formatSize(file.size)}</span>
+                      <button
+                        className="file-item-remove"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          handleRemoveFile(file.path)
+                        }}
+                        disabled={running}
+                        title="移除"
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="field-block">
+                <span className="setting-label">保存</span>
+
+                <div className="save-options">
+                  <label
+                    className={`save-card${outputMode === 'overwrite' ? ' is-checked' : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name="output-mode"
+                      checked={outputMode === 'overwrite'}
+                      onChange={() => setOutputMode('overwrite')}
+                      disabled={running}
+                    />
+                    <span className="save-card-text">覆盖原文件</span>
+                  </label>
+
+                  <div className="save-right">
+                    <label
+                      className={`save-card${outputMode === 'suffix' ? ' is-checked' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="output-mode"
+                        checked={outputMode === 'suffix'}
+                        onChange={() => setOutputMode('suffix')}
+                        disabled={running}
+                      />
+                      <span className="save-card-text">添加后缀</span>
+                    </label>
+
+                    <div
+                      className={`save-card suffix${outputMode === 'suffix' ? '' : ' is-disabled'}`}
+                    >
+                      <span className="save-card-text">后缀名</span>
+                      <input
+                        className="suffix-input"
+                        value={suffix}
+                        onChange={(event) => setSuffix(event.target.value)}
+                        placeholder="-已处理"
+                        disabled={running || outputMode !== 'suffix'}
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      className={`save-card folder${outputMode === 'suffix' ? '' : ' is-disabled'}`}
+                      onClick={handlePickOutputDir}
+                      disabled={running || outputMode !== 'suffix'}
+                    >
+                      <span className="save-card-text">选择文件夹</span>
+                      <span className="folder-path" title={outputDir}>
+                        {outputDir || '默认：原文件目录'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <label className="check-row">
+                <span>处理完成后打开 PDF</span>
+                <input
+                  type="checkbox"
+                  checked={openAfterSave}
+                  onChange={(event) => setOpenAfterSave(event.target.checked)}
+                />
+              </label>
+
+              <div className="settings-hint">
+                {files.length === 0
+                  ? '先选择要处理的 PDF 文件，或选择一个包含 PDF 的文件夹。'
+                  : `将处理 ${files.length} 个文件：${outputHint}`}
+              </div>
+
+              {hasSignature && files.length > 0 && (
+                <div className="settings-hint is-warn">
+                  检测到数字签名：处理后会剥离签名结构，原签名失效，仍可继续执行。
+                </div>
+              )}
+
+              <div className="settings-foot">
+                <button className="btn-clear" onClick={handleClear} disabled={running}>
+                  清空
+                </button>
                 <button
-                  type="button"
-                  className={`save-card folder${outputMode === 'suffix' ? '' : ' disabled'}`}
-                  onClick={handlePickOutputDir}
-                  disabled={running || outputMode !== 'suffix'}
+                  className="btn-primary"
+                  onClick={handleStart}
+                  disabled={files.length === 0 || running}
                 >
-                  <span className="save-card-text">选择文件夹</span>
-                  <span className="folder-path" title={outputDir}>
-                    {outputDir || '默认：原文件目录'}
-                  </span>
+                  {running
+                    ? '正在处理…'
+                    : `开始虚拟打印${files.length > 1 ? `（${files.length}）` : ''}`}
                 </button>
               </div>
-            </div>
-          </div>
-
-          <label className="check-row">
-            <span>处理完成后打开 PDF</span>
-            <input
-              type="checkbox"
-              checked={openAfterSave}
-              onChange={(event) => setOpenAfterSave(event.target.checked)}
-            />
-          </label>
-
-          <div className="settings-hint">
-            {files.length === 0
-              ? '先选择要处理的 PDF 文件，或选择一个包含 PDF 的文件夹。'
-              : `将处理 ${files.length} 个文件：${outputHint}`}
-          </div>
-
-          {hasSignature && files.length > 0 && (
-            <div className="settings-hint warn">
-              检测到数字签名：处理后会剥离签名结构，原签名失效，仍可继续执行。
-            </div>
+            </section>
+          ) : (
+            <section className="settings-pane empty-tool">
+              <h2>{activeTool.name}</h2>
+              <span>功能开发中</span>
+            </section>
           )}
-
-          <div className="settings-foot">
-            <button className="btn-cancel" onClick={handleClear} disabled={running}>
-              清空
-            </button>
-            <button
-              className="btn-save"
-              onClick={handleStart}
-              disabled={files.length === 0 || running}
-            >
-              {running
-                ? '正在处理…'
-                : `开始虚拟打印${files.length > 1 ? `（${files.length}）` : ''}`}
-            </button>
-          </div>
-          </section>
-        ) : (
-          <section className="settings-pane empty-tool">
-            <h1>{activeTool.name}</h1>
-            <span>功能开发中</span>
-          </section>
-        )}
-      </div>
+        </div>
+      </main>
 
       {batch && isVirtualPrint && reportOpen && (
         <section className="report">
@@ -482,7 +693,7 @@ function App() {
               )}
             </div>
             <button
-              className="report-close"
+              className="icon-btn report-close"
               onClick={() => setReportOpen(false)}
               title="关闭通知"
             >
@@ -543,8 +754,10 @@ function App() {
           onClick={() => setHistoryOpen((prev) => !prev)}
           title={`历史通知（${history.length} 次）`}
         >
-          <span className="report-fab-icon">🔔</span>
-          <span className="report-fab-badge">{history.length > 99 ? '99+' : history.length}</span>
+          <BellIcon />
+          <span className="report-fab-badge">
+            {history.length > 99 ? '99+' : history.length}
+          </span>
         </button>
       )}
 
@@ -553,7 +766,7 @@ function App() {
           <header className="history-head">
             <span>历史通知</span>
             <button
-              className="report-close"
+              className="icon-btn"
               onClick={() => setHistoryOpen(false)}
               title="关闭"
             >
@@ -590,15 +803,13 @@ function App() {
       )}
 
       {notice && isVirtualPrint && !batch && (
-        <div className="status-bar info">
-          <span className="status-dot" />
+        <div className="status-bar is-info">
           <span className="status-text">{notice}</span>
         </div>
       )}
 
       {failure && isVirtualPrint && (
-        <div className="status-bar error">
-          <span className="status-dot" />
+        <div className="status-bar is-error">
           <span className="status-text">{failure.message}</span>
         </div>
       )}

@@ -1,10 +1,4 @@
 :root {
-  font-family:
-    'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui,
-    -apple-system, sans-serif;
-  line-height: 1.5;
-  color: #202124;
-  background-color: #e8eaed;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -24,6 +18,10 @@ body,
 
 body {
   min-width: 320px;
+  line-height: 1.5;
+}
+
+#root {
   overflow: hidden;
 }
 
