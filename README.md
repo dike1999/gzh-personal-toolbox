@@ -39,6 +39,26 @@ npm run dist:all     # 同时构建 mac 与 win
 - 在 macOS 上构建 Windows 包需要安装 `wine`，或改在 Windows / CI 上执行。
 - 当前未配置应用图标与代码签名，安装包会使用 Electron 默认图标并跳过签名。
 
+## 发布云端安装包
+
+仓库已配置 [.github/workflows/release.yml](.github/workflows/release.yml)：
+
+- 推送 `v*` 标签时，GitHub Actions 会在 macOS 与 Windows runner 上分别构建
+- 自动把 `.dmg` / `.zip` / `Setup.exe` 上传到对应的 GitHub Release
+
+```bash
+npm version 1.0.0 --no-git-tag-version   # 先把 package.json 版本号改成发布版本
+git add package.json package-lock.json
+git commit -m "chore: release 1.0.0"
+git push
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+然后在 GitHub 的 Actions 页面查看进度，完成后到 Releases 页下载产物。
+
+未配置签名时：macOS 会提示「无法验证开发者」，Windows 会触发 SmartScreen 提示；正式分发建议接入 Apple Developer ID 与 Windows 代码签名证书。
+
 ## 为什么用 pdf-lib 而不是浏览器打印
 
 - `printToPDF` 对 PDF 输入抓不到 PDFium 插件内容；`print()` 需要用户手点系统打印对话框，无法自动产出文件。
