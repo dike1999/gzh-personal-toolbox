@@ -211,7 +211,7 @@ export async function processPdf(
 ): Promise<PdfRunResult> {
   const startedAt = Date.now()
 
-  const { doc } = await loadPdf(inputPath)
+  const { doc, signed } = await loadPdf(inputPath)
 
   const pageCount = doc.getPageCount()
   const detected = scanWatermarkAnnotations(doc)
@@ -245,6 +245,14 @@ export async function processPdf(
   }
 
   const checks: PdfCheck[] = [
+    {
+      id: 'signature',
+      label: '数字签名',
+      status: signed ? 'warn' : 'info',
+      detail: signed
+        ? '检测到数字签名。本次处理 / 打印会重建 PDF 结构，原签名将失效，请确认业务上可接受'
+        : '未检测到',
+    },
     {
       id: 'annotation',
       label: '注释型水印',
@@ -293,6 +301,7 @@ export async function processPdf(
     outputPath,
     outputName: path.basename(outputPath),
     pageCount,
+    hasSignature: signed,
     detectedAnnotations: detected.count,
     detectedAnnotationPages: detected.pages,
     removedAnnotations: annotations.removed,
@@ -310,6 +319,7 @@ export async function processPdf(
 async function loadPdf(inputPath: string): Promise<{
   doc: PDFDocument
   bytes: Uint8Array
+  signed: boolean
 }> {
   let bytes: Uint8Array
   try {
@@ -328,16 +338,16 @@ async function loadPdf(inputPath: string): Promise<{
     throw new PdfProcessError('invalid', `无法解析该 PDF：${(error as Error).message}`)
   }
 
-  if (findSignedFlag(doc)) {
-    throw new PdfProcessError('signed', '该 PDF 带有数字签名，处理后会破坏签名，已拒绝')
-  }
-
-  return { doc, bytes }
+  return { doc, bytes, signed: findSignedFlag(doc) }
 }
 
 export async function inspectPdf(
   inputPath: string,
-): Promise<{ pageCount: number; fileSize: number }> {
-  const { doc, bytes } = await loadPdf(inputPath)
-  return { pageCount: doc.getPageCount(), fileSize: bytes.byteLength }
+): Promise<{ pageCount: number; fileSize: number; hasSignature: boolean }> {
+  const { doc, bytes, signed } = await loadPdf(inputPath)
+  return {
+    pageCount: doc.getPageCount(),
+    fileSize: bytes.byteLength,
+    hasSignature: signed,
+  }
 }

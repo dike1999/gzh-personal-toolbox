@@ -37,6 +37,9 @@ function App() {
     const inspected = await window.pdfApi.inspect(picked.path)
     if (inspected.ok) {
       setPageCount(inspected.result.pageCount)
+      if (inspected.result.hasSignature) {
+        setNotice('检测到数字签名：处理或打印后原签名会失效，仍可继续执行。')
+      }
     } else {
       setFailure({ code: inspected.code, message: inspected.message })
     }

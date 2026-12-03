@@ -6,7 +6,6 @@ export interface PdfFileInfo {
 
 export type PdfErrorCode =
   | 'encrypted'
-  | 'signed'
   | 'invalid'
   | 'io'
   | 'unknown'
@@ -25,6 +24,7 @@ export interface PdfRunResult {
   outputPath: string
   outputName: string
   pageCount: number
+  hasSignature: boolean
   detectedAnnotations: number
   detectedAnnotationPages: number[]
   removedAnnotations: number
@@ -41,6 +41,7 @@ export interface PdfRunResult {
 export interface PdfInspectResult {
   pageCount: number
   fileSize: number
+  hasSignature: boolean
 }
 
 export type PdfInspectResponse =

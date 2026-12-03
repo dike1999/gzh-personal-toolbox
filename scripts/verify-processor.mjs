@@ -61,6 +61,19 @@ async function makePlainPdf() {
   return file
 }
 
+async function makeSignedPdf() {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([595, 842])
+  page.drawText('Signed PDF', { x: 60, y: 760, size: 14 })
+  doc.catalog.set(
+    PDFName.of('AcroForm'),
+    doc.context.obj({ SigFlags: 1 }),
+  )
+  const file = path.join(workDir, 'signed.pdf')
+  await fs.writeFile(file, await doc.save())
+  return file
+}
+
 const annotFile = await makeAnnotPdf()
 const annotResult = await processPdf(annotFile, outDir)
 const annotOut = await PDFDocument.load(await fs.readFile(annotResult.outputPath))
@@ -93,5 +106,10 @@ const plainFile = await makePlainPdf()
 const plainResult = await processPdf(plainFile, outDir)
 console.log('plain checks:', plainResult.checks.map((c) => `${c.status}:${c.id}`).join(', '))
 console.log('plain output:', path.basename(plainResult.outputPath))
+
+const signedFile = await makeSignedPdf()
+const signedResult = await processPdf(signedFile, outDir)
+const signatureCheck = signedResult.checks.find((c) => c.id === 'signature')
+console.log('signed:', signatureCheck?.status, '|', signedResult.hasSignature)
 
 console.log('outDir:', outDir)
