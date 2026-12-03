@@ -1,0 +1,62 @@
+{
+  "name": "pdf-printer",
+  "private": true,
+  "version": "0.0.0",
+  "description": "PDF 浮层水印清理桌面工具（Electron）",
+  "author": "dike",
+  "license": "MIT",
+  "keywords": [
+    "electron",
+    "pdf",
+    "watermark",
+    "pdf-lib",
+    "vite"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dike1999/pdf-printer.git"
+  },
+  "homepage": "https://github.com/dike1999/pdf-printer",
+  "bugs": {
+    "url": "https://github.com/dike1999/pdf-printer/issues"
+  },
+  "type": "module",
+  "packageManager": "npm@11.19.1",
+  "scripts": {
+    "preinstall": "node scripts/ensure-npm.mjs",
+    "dev": "vite",
+    "build": "tsc && vite build && electron-builder",
+    "build:app": "tsc && vite build",
+    "dist:mac": "npm run build:app && electron-builder --mac",
+    "dist:win": "npm run build:app && electron-builder --win",
+    "dist:all": "npm run build:app && electron-builder --mac --win",
+    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.64",
+    "@types/react-dom": "^18.2.21",
+    "@typescript-eslint/eslint-plugin": "^7.1.1",
+    "@typescript-eslint/parser": "^7.1.1",
+    "@vitejs/plugin-react": "^4.2.1",
+    "electron": "^30.0.1",
+    "electron-builder": "^24.13.3",
+    "eslint": "^8.57.0",
+    "eslint-plugin-react-hooks": "^4.6.0",
+    "eslint-plugin-react-refresh": "^0.4.5",
+    "pdf-lib": "^1.17.1",
+    "typescript": "^5.2.2",
+    "vite": "^5.1.6",
+    "vite-plugin-electron": "^0.28.6",
+    "vite-plugin-electron-renderer": "^0.14.5"
+  },
+  "main": "dist-electron/main.js",
+  "allowScripts": {
+    "electron@30.5.1": true,
+    "esbuild@0.21.5": true
+  }
+}
