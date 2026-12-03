@@ -11,7 +11,7 @@ import {
   PDFRef,
   PDFString,
 } from 'pdf-lib'
-import type { PdfErrorCode, PdfRunResult } from '../../src/shared/types'
+import type { PdfCheck, PdfErrorCode, PdfRunResult } from '../../src/shared/types'
 
 const WATERMARK_LAYER_RE = /watermark|水印|logo|confidential/i
 
@@ -69,6 +69,35 @@ function removeWatermarkAnnotations(doc: PDFDocument): {
   })
 
   return { removed, pages }
+}
+
+function scanWatermarkAnnotations(doc: PDFDocument): {
+  count: number
+  pages: number[]
+} {
+  let count = 0
+  const pages: number[] = []
+
+  doc.getPages().forEach((page, index) => {
+    const annots = page.node.Annots()
+    if (!annots) return
+
+    let pageCount = 0
+    for (let i = 0; i < annots.size(); i += 1) {
+      const annot = doc.context.lookup(annots.get(i))
+      if (!(annot instanceof PDFDict)) continue
+      if (annot.get(PDFName.of('Subtype'))?.toString() === '/Watermark') {
+        pageCount += 1
+      }
+    }
+
+    if (pageCount > 0) {
+      count += pageCount
+      pages.push(index + 1)
+    }
+  })
+
+  return { count, pages }
 }
 
 function collectWatermarkLayers(doc: PDFDocument): {
@@ -139,6 +168,29 @@ function disableLayers(doc: PDFDocument, refs: PDFRef[]): void {
   defaultConfig.set(PDFName.of('OFF'), off)
 }
 
+function enabledWatermarkLayers(doc: PDFDocument): string[] {
+  const layers = collectWatermarkLayers(doc)
+  if (layers.refs.length === 0) return []
+
+  const offRefs = new Set<string>()
+  const ocProperties = doc.catalog.get(PDFName.of('OCProperties'))
+  if (ocProperties instanceof PDFDict) {
+    const defaultConfig = ocProperties.get(PDFName.of('D'))
+    if (defaultConfig instanceof PDFDict) {
+      const off = defaultConfig.get(PDFName.of('OFF'))
+      if (off instanceof PDFArray) {
+        for (let i = 0; i < off.size(); i += 1) {
+          offRefs.add(off.get(i).toString())
+        }
+      }
+    }
+  }
+
+  return layers.refs
+    .map((ref, index) => (offRefs.has(ref.toString()) ? null : layers.names[index]))
+    .filter((name): name is string => Boolean(name))
+}
+
 async function pickOutputPath(outputDir: string, inputName: string): Promise<string> {
   const base = path.basename(inputName, path.extname(inputName))
   for (let attempt = 0; attempt < 1000; attempt += 1) {
@@ -162,21 +214,17 @@ export async function processPdf(
   const { doc } = await loadPdf(inputPath)
 
   const pageCount = doc.getPageCount()
+  const detected = scanWatermarkAnnotations(doc)
   const annotations = removeWatermarkAnnotations(doc)
   const layers = collectWatermarkLayers(doc)
   disableLayers(doc, layers.refs)
-
-  if (annotations.removed === 0 && layers.refs.length === 0) {
-    throw new PdfProcessError(
-      'needs-review',
-      '未发现注释型或图层型水印。文字 / 图片浮层水印需要人工确认，当前 demo 暂未实现该检测。',
-    )
-  }
 
   const outputPath = await pickOutputPath(outputDir, inputPath)
   const tempPath = `${outputPath}.${process.pid}.tmp`
 
   let saved: Uint8Array
+  let remainingAnnotations = 0
+  let enabledLayers: string[] = []
   try {
     saved = await doc.save({ useObjectStreams: false })
     await fs.writeFile(tempPath, saved)
@@ -187,6 +235,8 @@ export async function processPdf(
     if (check.getPageCount() !== pageCount) {
       throw new Error('输出页数与源文件不一致')
     }
+    remainingAnnotations = scanWatermarkAnnotations(check).count
+    enabledLayers = enabledWatermarkLayers(check)
     await fs.rename(tempPath, outputPath)
   } catch (error) {
     await fs.rm(tempPath, { force: true }).catch(() => undefined)
@@ -194,14 +244,64 @@ export async function processPdf(
     throw new PdfProcessError('io', `写出 PDF 失败：${(error as Error).message}`)
   }
 
+  const checks: PdfCheck[] = [
+    {
+      id: 'annotation',
+      label: '注释型水印',
+      status: detected.count > 0 ? 'ok' : 'info',
+      detail:
+        detected.count > 0
+          ? `检测到 ${detected.count} 处（第 ${detected.pages.join('、')} 页），已全部移除`
+          : '未检测到',
+    },
+    {
+      id: 'ocg',
+      label: '图层型水印',
+      status: layers.names.length > 0 ? 'ok' : 'info',
+      detail:
+        layers.names.length > 0
+          ? `检测到 ${layers.names.length} 个图层：${layers.names.join('、')}，已写入 OFF`
+          : '未检测到',
+    },
+    {
+      id: 'residual',
+      label: '输出残留校验',
+      status:
+        remainingAnnotations === 0 && enabledLayers.length === 0 ? 'ok' : 'error',
+      detail:
+        remainingAnnotations === 0 && enabledLayers.length === 0
+          ? '输出文件中已无注释型水印，目标图层均处于关闭状态'
+          : `仍有 ${remainingAnnotations} 处注释水印、${enabledLayers.length} 个图层处于开启状态`,
+    },
+    {
+      id: 'content',
+      label: '文字 / 图片浮层水印',
+      status: 'warn',
+      detail:
+        '当前 demo 未实现该类型检测。若打印 / 打开产物后仍看到水印，即属于此类，需要人工确认',
+    },
+    {
+      id: 'page',
+      label: '页数校验',
+      status: 'ok',
+      detail: `输出与源文件一致，共 ${pageCount} 页`,
+    },
+  ]
+
   return {
     inputPath,
     outputPath,
     outputName: path.basename(outputPath),
     pageCount,
+    detectedAnnotations: detected.count,
+    detectedAnnotationPages: detected.pages,
     removedAnnotations: annotations.removed,
     removedAnnotationPages: annotations.pages,
+    remainingAnnotations,
+    detectedLayers: layers.names,
     disabledLayers: layers.names,
+    enabledLayers,
+    checks,
     durationMs: Date.now() - startedAt,
     outputBytes: saved.byteLength,
   }

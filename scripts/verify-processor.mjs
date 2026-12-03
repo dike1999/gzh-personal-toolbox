@@ -90,11 +90,8 @@ console.log('ocg:', {
 })
 
 const plainFile = await makePlainPdf()
-try {
-  await processPdf(plainFile, outDir)
-  console.log('plain: UNEXPECTED success')
-} catch (error) {
-  console.log('plain:', error.code, '|', error.message.slice(0, 40))
-}
+const plainResult = await processPdf(plainFile, outDir)
+console.log('plain checks:', plainResult.checks.map((c) => `${c.status}:${c.id}`).join(', '))
+console.log('plain output:', path.basename(plainResult.outputPath))
 
 console.log('outDir:', outDir)

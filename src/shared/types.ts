@@ -7,19 +7,33 @@ export interface PdfFileInfo {
 export type PdfErrorCode =
   | 'encrypted'
   | 'signed'
-  | 'needs-review'
   | 'invalid'
   | 'io'
   | 'unknown'
+
+export type PdfCheckStatus = 'ok' | 'warn' | 'info' | 'error'
+
+export interface PdfCheck {
+  id: string
+  label: string
+  status: PdfCheckStatus
+  detail: string
+}
 
 export interface PdfRunResult {
   inputPath: string
   outputPath: string
   outputName: string
   pageCount: number
+  detectedAnnotations: number
+  detectedAnnotationPages: number[]
   removedAnnotations: number
   removedAnnotationPages: number[]
+  remainingAnnotations: number
+  detectedLayers: string[]
   disabledLayers: string[]
+  enabledLayers: string[]
+  checks: PdfCheck[]
   durationMs: number
   outputBytes: number
 }

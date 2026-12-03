@@ -18,10 +18,11 @@ function App() {
   const [pageCount, setPageCount] = useState<number | null>(null)
   const [outputDir, setOutputDir] = useState('')
   const [useSystemDialog, setUseSystemDialog] = useState(false)
-  const [openAfterSave, setOpenAfterSave] = useState(true)
+  const [openAfterSave, setOpenAfterSave] = useState(false)
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<PdfRunResult | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
+  const [notice, setNotice] = useState('')
 
   async function handlePickFile() {
     const picked = await window.pdfApi.pickPdf()
@@ -31,6 +32,7 @@ function App() {
     setPageCount(null)
     setResult(null)
     setFailure(null)
+    setNotice('')
 
     const inspected = await window.pdfApi.inspect(picked.path)
     if (inspected.ok) {
@@ -51,6 +53,7 @@ function App() {
     setPageCount(null)
     setResult(null)
     setFailure(null)
+    setNotice('')
   }
 
   async function handleSave() {
@@ -60,6 +63,7 @@ function App() {
       await window.pdfApi.print(file.path)
       setFailure(null)
       setResult(null)
+      setNotice('已打开系统打印对话框，请选择「另存为 PDF」；该方式无法自动校验输出文件。')
       return
     }
 
@@ -71,6 +75,7 @@ function App() {
     setRunning(true)
     setResult(null)
     setFailure(null)
+    setNotice('')
     try {
       const response = await window.pdfApi.run(file.path, outputDir)
       if (response.ok) {
@@ -207,24 +212,57 @@ function App() {
       </div>
 
       {result && (
-        <div className="status-bar success">
+        <section className="report">
+          <header className="report-head">
+            <span className="report-title">检测报告 · {result.outputName}</span>
+            <span className="report-meta">
+              {result.durationMs} ms · {formatSize(result.outputBytes)}
+            </span>
+            <div className="report-actions">
+              <button
+                className="status-link"
+                onClick={() => window.pdfApi.openPath(result.outputPath)}
+              >
+                打开 PDF
+              </button>
+              <button
+                className="status-link"
+                onClick={() => window.pdfApi.showInFolder(result.outputPath)}
+              >
+                打开文件夹
+              </button>
+            </div>
+          </header>
+          <ul className="check-list">
+            {result.checks.map((check) => (
+              <li key={check.id} className={`check ${check.status}`}>
+                <span className="check-icon">
+                  {check.status === 'ok'
+                    ? '✓'
+                    : check.status === 'warn'
+                      ? '!'
+                      : check.status === 'error'
+                        ? '×'
+                        : 'i'}
+                </span>
+                <span className="check-label">{check.label}</span>
+                <span className="check-detail">{check.detail}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="report-path">{result.outputPath}</div>
+        </section>
+      )}
+
+      {notice && !result && (
+        <div className="status-bar info">
           <span className="status-dot" />
-          <span className="status-text">
-            已保存 {result.outputName} · 第 {result.removedAnnotationPages.join('、') || '-'} 页注释已移除
-            · 关闭图层 {result.disabledLayers.length} 个
-          </span>
-          <span className="status-path">{result.outputPath}</span>
-          <button
-            className="status-link"
-            onClick={() => window.pdfApi.showInFolder(result.outputPath)}
-          >
-            打开文件夹
-          </button>
+          <span className="status-text">{notice}</span>
         </div>
       )}
 
       {failure && (
-        <div className={`status-bar ${failure.code === 'needs-review' ? 'warn' : 'error'}`}>
+        <div className="status-bar error">
           <span className="status-dot" />
           <span className="status-text">{failure.message}</span>
         </div>
