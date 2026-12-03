@@ -67,7 +67,7 @@ jobs:
           name: windows-release
           if-no-files-found: error
           path: |
-            release/**/*.exe
+            release/**/*-Setup.exe
             release/**/*.zip
 
   publish-release:
@@ -85,7 +85,10 @@ jobs:
 
       - uses: softprops/action-gh-release@v3
         with:
-          files: artifacts/**/*
+          files: |
+            artifacts/**/*.dmg
+            artifacts/**/*-Setup.exe
+            artifacts/**/*.zip
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
