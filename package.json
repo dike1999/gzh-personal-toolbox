@@ -1,7 +1,7 @@
 {
   "name": "pdf-printer",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "PDF 浮层水印清理桌面工具（Electron）",
   "author": "dike",
   "license": "MIT",
