@@ -45,7 +45,21 @@ function isSignatureField(entry: unknown): boolean {
   return entry instanceof PDFDict && entry.get(PDFName.of('FT'))?.toString() === '/Sig'
 }
 
+function isSignatureDictionary(entry: unknown): boolean {
+  if (!(entry instanceof PDFDict)) return false
+  const type = entry.get(PDFName.of('Type'))?.toString()
+  if (type === '/Sig' || type === '/DocTimeStamp') return true
+  return entry.has(PDFName.of('ByteRange')) && entry.has(PDFName.of('Contents'))
+}
+
 function hasSignatureObjects(doc: PDFDocument): boolean {
+  for (const [, entry] of doc.context.enumerateIndirectObjects()) {
+    if (isSignatureDictionary(entry)) return true
+    if (entry instanceof PDFDict && entry.get(PDFName.of('FT'))?.toString() === '/Sig') {
+      return true
+    }
+  }
+
   const acroForm = doc.catalog.get(PDFName.of('AcroForm'))
   if (acroForm instanceof PDFDict) {
     const fields = acroForm.get(PDFName.of('Fields'))
@@ -67,6 +81,34 @@ function hasSignatureObjects(doc: PDFDocument): boolean {
   return false
 }
 
+function removeSignatureFields(doc: PDFDocument, fields: PDFArray): number {
+  let removed = 0
+  for (let i = fields.size() - 1; i >= 0; i -= 1) {
+    const field = doc.context.lookup(fields.get(i))
+    if (!(field instanceof PDFDict)) continue
+
+    if (isSignatureField(field)) {
+      fields.remove(i)
+      removed += 1
+      continue
+    }
+
+    const kids = field.get(PDFName.of('Kids'))
+    if (!(kids instanceof PDFArray)) continue
+    removed += removeSignatureFields(doc, kids)
+    if (kids.size() === 0) field.delete(PDFName.of('Kids'))
+  }
+  return removed
+}
+
+function removeSignatureDictionaries(doc: PDFDocument): void {
+  const targets: PDFRef[] = []
+  for (const [ref, entry] of doc.context.enumerateIndirectObjects()) {
+    if (isSignatureDictionary(entry)) targets.push(ref)
+  }
+  for (const ref of targets) doc.context.delete(ref)
+}
+
 function stripSignatureObjects(doc: PDFDocument): void {
   const acroForm = doc.catalog.get(PDFName.of('AcroForm'))
   if (acroForm instanceof PDFDict) {
@@ -76,10 +118,9 @@ function stripSignatureObjects(doc: PDFDocument): void {
 
     const fields = acroForm.get(PDFName.of('Fields'))
     if (fields instanceof PDFArray) {
-      for (let i = fields.size() - 1; i >= 0; i -= 1) {
-        if (isSignatureField(doc.context.lookup(fields.get(i)))) fields.remove(i)
-      }
+      removeSignatureFields(doc, fields)
       if (fields.size() === 0) {
+        acroForm.delete(PDFName.of('Fields'))
         doc.catalog.delete(PDFName.of('AcroForm'))
       }
     }
@@ -103,6 +144,20 @@ function stripSignatureObjects(doc: PDFDocument): void {
   if (doc.catalog.has(PDFName.of('Perms'))) {
     doc.catalog.delete(PDFName.of('Perms'))
   }
+  if (doc.catalog.has(PDFName.of('DSS'))) {
+    doc.catalog.delete(PDFName.of('DSS'))
+  }
+
+  for (const [, entry] of doc.context.enumerateIndirectObjects()) {
+    if (!(entry instanceof PDFDict)) continue
+    if (entry.get(PDFName.of('FT'))?.toString() !== '/Sig') continue
+    entry.delete(PDFName.of('FT'))
+    entry.delete(PDFName.of('V'))
+    entry.delete(PDFName.of('T'))
+    entry.delete(PDFName.of('SigFlags'))
+  }
+
+  removeSignatureDictionaries(doc)
 }
 
 function removeWatermarkAnnotations(doc: PDFDocument): {
@@ -277,7 +332,7 @@ export async function processPdfTo(
   const startedAt = Date.now()
 
   const { doc, signed } = await loadPdf(inputPath)
-  if (signed) stripSignatureObjects(doc)
+  stripSignatureObjects(doc)
 
   const pageCount = doc.getPageCount()
   const detected = scanWatermarkAnnotations(doc)
@@ -319,8 +374,8 @@ export async function processPdfTo(
       detail: !signed
         ? '未检测到'
         : outputSigned
-          ? '输出文件仍残留签名结构，需要排查'
-          : '源文件带数字签名；输出已剥离签名结构，原签名失效，二次检测不会再识别为已签名',
+          ? '输出文件仍残留签名对象或签名字段，需要排查'
+          : '源文件带数字签名；输出已删除签名字典、签名字段与权限标记，签章保留为普通可视图层，源签名失效',
     },
     {
       id: 'annotation',
