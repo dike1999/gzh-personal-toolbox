@@ -173,6 +173,14 @@ function flattenStampAnnotations(doc: PDFDocument): void {
   }
 }
 
+function applyDocumentTitle(doc: PDFDocument, inputPath: string): void {
+  const title = path.basename(inputPath, path.extname(inputPath))
+  doc.setTitle(title)
+  if (doc.catalog.has(PDFName.of('Metadata'))) {
+    doc.catalog.delete(PDFName.of('Metadata'))
+  }
+}
+
 function stripSignatureObjects(doc: PDFDocument): void {
   const acroForm = doc.catalog.get(PDFName.of('AcroForm'))
   if (acroForm instanceof PDFDict) {
@@ -398,6 +406,7 @@ export async function processPdfTo(
 
   const { doc, signed } = await loadPdf(inputPath)
   stripSignatureObjects(doc)
+  applyDocumentTitle(doc, inputPath)
 
   const pageCount = doc.getPageCount()
   const detected = scanWatermarkAnnotations(doc)

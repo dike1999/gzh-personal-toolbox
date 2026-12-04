@@ -8,6 +8,7 @@ import RunReport from './pages/virtualPrint/components/RunReport'
 import HistoryPanel from './pages/virtualPrint/components/HistoryPanel'
 import NotificationBar from './pages/virtualPrint/components/NotificationBar'
 import { useVirtualPrint } from './pages/virtualPrint/useVirtualPrint'
+import AutoRenamePage from './pages/autoRename/AutoRenamePage'
 
 function App() {
   const [toolIndex, setToolIndex] = useState(0)
@@ -67,7 +68,9 @@ function App() {
       />
 
       <main className="workspace">
-        {isVirtualPrint ? (
+        {activeTool.id === 'auto-rename' ? (
+          <AutoRenamePage />
+        ) : isVirtualPrint ? (
           <VirtualPrintPage vm={virtualPrint} />
         ) : (
           <div className="blank-page" />

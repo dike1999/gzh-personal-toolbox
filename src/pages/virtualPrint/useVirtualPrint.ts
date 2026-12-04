@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type {
+  PdfBatchProgress,
   PdfBatchResult,
   PdfErrorCode,
   PdfFileInfo,
@@ -24,6 +25,7 @@ export interface VirtualPrintModel {
   hasSignature: boolean
   running: boolean
   batch: PdfBatchResult | null
+  progress: PdfBatchProgress | null
   reportOpen: boolean
   history: RunRecord[]
   historyOpen: boolean
@@ -68,6 +70,7 @@ export function useVirtualPrint(): VirtualPrintModel {
   const [hasSignature, setHasSignature] = useState(false)
   const [running, setRunning] = useState(false)
   const [batch, setBatch] = useState<PdfBatchResult | null>(null)
+  const [progress, setProgress] = useState<PdfBatchProgress | null>(null)
   const [reportOpen, setReportOpen] = useState(true)
   const [history, setHistory] = useState<RunRecord[]>([])
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -86,6 +89,10 @@ export function useVirtualPrint(): VirtualPrintModel {
   useEffect(() => {
     localStorage.setItem('toolbox.settingsWidth', String(settingsWidth))
   }, [settingsWidth])
+
+  useEffect(() => {
+    return window.pdfApi.onBatchProgress((next) => setProgress(next))
+  }, [])
 
   function clampSettingsWidth(next: number): number {
     const body = document.querySelector('.workspace-body')
@@ -225,6 +232,7 @@ export function useVirtualPrint(): VirtualPrintModel {
     }
 
     setRunning(true)
+    setProgress({ done: 0, total: files.length, currentName: '' })
     setBatch(null)
     setFailure(null)
     setNotice('')
@@ -259,6 +267,7 @@ export function useVirtualPrint(): VirtualPrintModel {
       setFailure({ code: 'unknown', message: (error as Error).message })
     } finally {
       setRunning(false)
+      setProgress(null)
     }
   }
 
@@ -281,6 +290,7 @@ export function useVirtualPrint(): VirtualPrintModel {
     hasSignature,
     running,
     batch,
+    progress,
     reportOpen,
     history,
     historyOpen,

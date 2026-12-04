@@ -72,6 +72,35 @@ export interface PdfBatchResult {
   durationMs: number
 }
 
+export interface PdfBatchProgress {
+  done: number
+  total: number
+  currentName: string
+}
+
+export interface RenamePair {
+  from: string
+  to: string
+}
+
+export interface RenameItemResult {
+  from: string
+  to: string
+  ok: boolean
+  message?: string
+}
+
+export interface RenameResult {
+  total: number
+  renamed: number
+  failed: number
+  items: RenameItemResult[]
+}
+
+export type RenameResponse =
+  | { ok: true; result: RenameResult }
+  | { ok: false; code: PdfErrorCode; message: string }
+
 export interface PdfFolderPickResult {
   canceled: boolean
   folderPath: string
@@ -99,6 +128,8 @@ export interface PdfApi {
     inputPaths: string[],
     options: PdfOutputOptions,
   ) => Promise<PdfBatchResponse>
+  onBatchProgress: (handler: (progress: PdfBatchProgress) => void) => () => void
+  rename: (pairs: RenamePair[]) => Promise<RenameResponse>
   preview: (targetPath: string) => Promise<void>
   print: (targetPath: string) => Promise<void>
   showInFolder: (targetPath: string) => Promise<void>

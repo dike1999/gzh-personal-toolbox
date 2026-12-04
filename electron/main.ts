@@ -10,6 +10,9 @@ import type {
   PdfFolderPickResult,
   PdfInspectResponse,
   PdfOutputOptions,
+  RenameItemResult,
+  RenamePair,
+  RenameResponse,
 } from '../src/shared/types'
 
 protocol.registerSchemesAsPrivileged([
@@ -188,7 +191,7 @@ async function resolveOutputPath(
 ipcMain.handle(
   'pdf:run-batch',
   async (
-    _event,
+    event,
     inputPaths: unknown,
     options: unknown,
   ): Promise<PdfBatchResponse> => {
@@ -212,6 +215,13 @@ ipcMain.handle(
 
     const startedAt = Date.now()
     const items: PdfBatchItem[] = []
+    const total = inputPaths.length
+
+    event.sender.send('pdf:batch-progress', {
+      done: 0,
+      total,
+      currentName: '',
+    })
 
     for (const inputPath of inputPaths as string[]) {
       const inputName = path.basename(inputPath)
@@ -236,6 +246,11 @@ ipcMain.handle(
           message: (error as Error).message,
         })
       }
+      event.sender.send('pdf:batch-progress', {
+        done: items.length,
+        total,
+        currentName: inputName,
+      })
     }
 
     return {
@@ -273,6 +288,58 @@ ipcMain.handle(
 ipcMain.handle('app:show-in-folder', async (_event, targetPath: unknown) => {
   if (typeof targetPath === 'string' && targetPath) {
     shell.showItemInFolder(targetPath)
+  }
+})
+
+ipcMain.handle('app:rename', async (_event, pairs: unknown): Promise<RenameResponse> => {
+  if (
+    !Array.isArray(pairs) ||
+    pairs.length === 0 ||
+    pairs.some(
+      (pair) =>
+        typeof pair !== 'object' ||
+        pair === null ||
+        typeof (pair as RenamePair).from !== 'string' ||
+        typeof (pair as RenamePair).to !== 'string' ||
+        !(pair as RenamePair).from ||
+        !(pair as RenamePair).to,
+    )
+  ) {
+    return { ok: false, code: 'invalid', message: '重命名参数不合法' }
+  }
+
+  const items: RenameItemResult[] = []
+
+  for (const pair of pairs as RenamePair[]) {
+    if (pair.from === pair.to) continue
+    try {
+      try {
+        await fs.access(pair.to)
+        items.push({ from: pair.from, to: pair.to, ok: false, message: '目标文件名已存在' })
+        continue
+      } catch {
+        // target does not exist
+      }
+      await fs.rename(pair.from, pair.to)
+      items.push({ from: pair.from, to: pair.to, ok: true })
+    } catch (error) {
+      items.push({
+        from: pair.from,
+        to: pair.to,
+        ok: false,
+        message: (error as Error).message,
+      })
+    }
+  }
+
+  return {
+    ok: true,
+    result: {
+      total: items.length,
+      renamed: items.filter((item) => item.ok).length,
+      failed: items.filter((item) => !item.ok).length,
+      items,
+    },
   }
 })
 

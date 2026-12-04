@@ -205,6 +205,39 @@ export default function VirtualPrintPage({ vm }: VirtualPrintPageProps) {
           </div>
         )}
 
+        {vm.running && vm.progress && (
+          <div className="batch-progress">
+            <div className="batch-progress-head">
+              <span>处理进度</span>
+              <span className="batch-progress-count">
+                {vm.progress.done} / {vm.progress.total}
+              </span>
+            </div>
+            <div
+              className="batch-progress-track"
+              role="progressbar"
+              aria-label="处理进度"
+              aria-valuemin={0}
+              aria-valuemax={vm.progress.total}
+              aria-valuenow={vm.progress.done}
+            >
+              <span
+                className="batch-progress-fill"
+                style={{
+                  transform: `scaleX(${
+                    vm.progress.total > 0
+                      ? Math.min(1, vm.progress.done / vm.progress.total)
+                      : 0
+                  })`,
+                }}
+              />
+            </div>
+            <span className="batch-progress-name">
+              {vm.progress.currentName || '正在准备…'}
+            </span>
+          </div>
+        )}
+
         <div className="settings-foot">
           <button className="btn-clear" onClick={vm.handleClear} disabled={vm.running}>
             清空

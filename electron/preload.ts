@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { PdfApi } from '../src/shared/types'
+import type { PdfApi, PdfBatchProgress, RenamePair } from '../src/shared/types'
 
 const pdfApi: PdfApi = {
   pickFiles: () => ipcRenderer.invoke('pdf:pick-files'),
@@ -8,6 +8,13 @@ const pdfApi: PdfApi = {
   inspect: (targetPath) => ipcRenderer.invoke('pdf:inspect', targetPath),
   runBatch: (inputPaths, options) =>
     ipcRenderer.invoke('pdf:run-batch', inputPaths, options),
+  onBatchProgress: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: PdfBatchProgress) =>
+      handler(progress)
+    ipcRenderer.on('pdf:batch-progress', listener)
+    return () => ipcRenderer.removeListener('pdf:batch-progress', listener)
+  },
+  rename: (pairs: RenamePair[]) => ipcRenderer.invoke('app:rename', pairs),
   preview: (targetPath) => ipcRenderer.invoke('pdf:preview', targetPath),
   print: (targetPath) => ipcRenderer.invoke('pdf:print', targetPath),
   showInFolder: (targetPath) => ipcRenderer.invoke('app:show-in-folder', targetPath),
