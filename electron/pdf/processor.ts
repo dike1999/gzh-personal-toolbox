@@ -8,7 +8,10 @@ import {
   PDFHexString,
   PDFName,
   PDFNumber,
+  PDFOperator,
+  PDFOperatorNames,
   PDFRef,
+  PDFRawStream,
   PDFString,
 } from 'pdf-lib'
 import type { PdfCheck, PdfErrorCode, PdfRunResult } from '../../src/shared/types'
@@ -109,6 +112,67 @@ function removeSignatureDictionaries(doc: PDFDocument): void {
   for (const ref of targets) doc.context.delete(ref)
 }
 
+function flattenStampAnnotations(doc: PDFDocument): void {
+  let flattened = 0
+  for (const page of doc.getPages()) {
+    const annots = page.node.Annots()
+    if (!annots) continue
+
+    for (let i = annots.size() - 1; i >= 0; i -= 1) {
+      const ref = annots.get(i)
+      if (!(ref instanceof PDFRef)) continue
+      const annot = doc.context.lookup(ref)
+      if (!(annot instanceof PDFDict)) continue
+      if (annot.get(PDFName.of('Subtype'))?.toString() !== '/Stamp') continue
+
+      const appearance = annot.get(PDFName.of('AP'))
+      if (!(appearance instanceof PDFDict)) continue
+      const normal = appearance.get(PDFName.of('N'))
+      if (!(normal instanceof PDFRef)) continue
+
+      const xObject = doc.context.lookup(normal)
+      const streamDict = xObject instanceof PDFRawStream ? xObject.dict : undefined
+      if (!streamDict) continue
+
+      const bboxValue = streamDict.get(PDFName.of('BBox'))
+      const bbox = bboxValue ? doc.context.lookup(bboxValue) : undefined
+      const rectValue = annot.get(PDFName.of('Rect'))
+      const rect = rectValue ? doc.context.lookup(rectValue) : undefined
+      if (!(bbox instanceof PDFArray) || !(rect instanceof PDFArray)) continue
+
+      const numbers = [bbox.get(0), bbox.get(1), bbox.get(2), bbox.get(3), rect.get(0), rect.get(1), rect.get(2), rect.get(3)].map(
+        (value) => (value instanceof PDFNumber ? value.asNumber() : Number.NaN),
+      )
+      const [bx0, by0, bx1, by1, x0, y0, x1, y1] = numbers
+      if (numbers.some((value) => Number.isNaN(value))) continue
+      if (bx1 === bx0 || by1 === by0) continue
+
+      const sx = (x1 - x0) / (bx1 - bx0)
+      const sy = (y1 - y0) / (by1 - by0)
+      const tx = x0 - bx0 * sx
+      const ty = y0 - by0 * sy
+      const name = `Flatten${flattened}`
+
+      page.node.setXObject(PDFName.of(name), normal)
+      page.pushOperators(
+        PDFOperator.of(PDFOperatorNames.PushGraphicsState),
+        PDFOperator.of(PDFOperatorNames.ConcatTransformationMatrix, [
+          PDFNumber.of(sx),
+          PDFNumber.of(0),
+          PDFNumber.of(0),
+          PDFNumber.of(sy),
+          PDFNumber.of(tx),
+          PDFNumber.of(ty),
+        ]),
+        PDFOperator.of(PDFOperatorNames.DrawObject, [PDFName.of(name)]),
+        PDFOperator.of(PDFOperatorNames.PopGraphicsState),
+      )
+      page.node.removeAnnot(ref)
+      flattened += 1
+    }
+  }
+}
+
 function stripSignatureObjects(doc: PDFDocument): void {
   const acroForm = doc.catalog.get(PDFName.of('AcroForm'))
   if (acroForm instanceof PDFDict) {
@@ -158,6 +222,7 @@ function stripSignatureObjects(doc: PDFDocument): void {
   }
 
   removeSignatureDictionaries(doc)
+  flattenStampAnnotations(doc)
 }
 
 function removeWatermarkAnnotations(doc: PDFDocument): {
