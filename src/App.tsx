@@ -91,6 +91,42 @@ function GearIcon() {
   )
 }
 
+function ThemeIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 3.5a8.5 8.5 0 0 0 0 17V3.5Z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+function ToolboxMark() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 10.5h18v7.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <path d="M8.5 10.5V7.5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3" />
+      <path d="M3 13.5h18" />
+    </svg>
+  )
+}
+
 function App() {
   const [toolIndex, setToolIndex] = useState(0)
   const [inputMode, setInputMode] = useState<'files' | 'folder'>('files')
@@ -341,8 +377,10 @@ function App() {
     <div className="app-shell">
       <aside className="tool-rail">
         <div className="rail-brand">
-          <span className="rail-mark">KT</span>
-          <span className="rail-name">个人工具箱</span>
+          <span className="rail-mark">
+            <ToolboxMark />
+          </span>
+          <span className="rail-name">GZH · 个人工具箱</span>
         </div>
 
         <nav className="tool-nav" aria-label="小工具列表">
@@ -396,7 +434,10 @@ function App() {
                   onClick={() => setThemeMenuOpen((prev) => !prev)}
                   aria-expanded={themeMenuOpen}
                 >
-                  <span className="settings-row-label">主题</span>
+                  <span className="settings-row-label">
+                    <ThemeIcon />
+                    主题
+                  </span>
                   <span className="settings-row-value">
                     {activeTheme.label}
                     <span
@@ -430,67 +471,59 @@ function App() {
       </aside>
 
       <main className="workspace">
-        <header className="workspace-head">
-          <div className="workspace-title">
-            <h1>{activeTool.name}</h1>
-            <span className="workspace-sub">
-              {isVirtualPrint
-                ? files.length > 0
-                  ? `${files.length} 个文件 · ${formatSize(totalBytes)}`
-                  : '未选择文件'
-                : '功能开发中'}
-            </span>
-          </div>
-          {isVirtualPrint && previewFile && pageCount ? (
-            <span className="workspace-reading">{pageCount} 页</span>
-          ) : null}
-        </header>
-
         <div
           className={`workspace-body${draggingSplit ? ' is-resizing' : ''}`}
           style={{ '--settings-width': `${settingsWidth}px` } as React.CSSProperties}
         >
-          <section className="preview-pane">
-            {!isVirtualPrint ? (
-              <div className="preview-empty">
-                <span className="preview-empty-code">{activeTool.name}</span>
-                <p className="preview-empty-title">模块待开放</p>
-                <span className="preview-empty-hint">
-                  该小工具尚未接入处理流程
-                </span>
-              </div>
-            ) : previewFile ? (
-              <iframe
-                key={previewFile.path}
-                className="pdf-frame"
-                title={previewFile.name}
-                src={`pdfview://local/?path=${encodeURIComponent(previewFile.path)}`}
-              />
-            ) : (
-              <div className="preview-empty">
-                <span className="preview-empty-code">PDF</span>
-                <p className="preview-empty-title">还没有待预览的文件</p>
-                <span className="preview-empty-hint">
-                  选择单个、多个 PDF，或一个包含子文件夹的整个目录
-                </span>
-              </div>
-            )}
-          </section>
-
-          <div
-            className={`splitter${draggingSplit ? ' is-dragging' : ''}`}
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="拖动调整设置面板宽度"
-            tabIndex={0}
-            onPointerDown={handleSplitterPointerDown}
-            onKeyDown={handleSplitterKeyDown}
-            onLostPointerCapture={() => setDraggingSplit(false)}
-            onDoubleClick={() => setSettingsWidth(clampSettingsWidth(440))}
-          />
-
           {isVirtualPrint ? (
-            <section className="settings-pane">
+            <>
+              <section className="preview-pane">
+                <div className="preview-bar">
+                  <span className="preview-name" title={previewFile?.path}>
+                    {previewFile?.name ?? '未选择文件'}
+                  </span>
+                  <span className="preview-readouts">
+                    <span className="readout">{files.length} 文件</span>
+                    <span className="readout">{formatSize(totalBytes)}</span>
+                    {previewFile && pageCount ? (
+                      <span className="readout">{pageCount} 页</span>
+                    ) : null}
+                  </span>
+                </div>
+
+                <div className="preview-stage">
+                  {previewFile ? (
+                    <iframe
+                      key={previewFile.path}
+                      className="pdf-frame"
+                      title={previewFile.name}
+                      src={`pdfview://local/?path=${encodeURIComponent(previewFile.path)}`}
+                    />
+                  ) : (
+                    <div className="preview-empty">
+                      <span className="preview-empty-code">PDF</span>
+                      <p className="preview-empty-title">还没有待预览的文件</p>
+                      <span className="preview-empty-hint">
+                        选择单个、多个 PDF，或一个包含子文件夹的整个目录
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <div
+                className={`splitter${draggingSplit ? ' is-dragging' : ''}`}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="拖动调整设置面板宽度"
+                tabIndex={0}
+                onPointerDown={handleSplitterPointerDown}
+                onKeyDown={handleSplitterKeyDown}
+                onLostPointerCapture={() => setDraggingSplit(false)}
+                onDoubleClick={() => setSettingsWidth(clampSettingsWidth(440))}
+              />
+
+              <section className="settings-pane">
               <div className="field-block">
                 <div className="field-label-row">
                   <span className="setting-label">选择文件</span>
@@ -517,7 +550,9 @@ function App() {
                     folderPath ? (
                       <span className="pick-path">
                         {folderPath}
-                        <span className="pick-count">{files.length} 个 PDF</span>
+                        <span className="pick-count">
+                          {files.length} 个 PDF · {formatSize(totalBytes)}
+                        </span>
                       </span>
                     ) : (
                       <span className="pick-placeholder">
@@ -526,7 +561,10 @@ function App() {
                     )
                   ) : files.length > 0 ? (
                     <span className="pick-path">
-                      {files.length === 1 ? files[0].name : `共 ${files.length} 个文件`}
+                      {files.length === 1
+                        ? `${files[0].name}${pageCount ? ` · ${pageCount} 页` : ''}`
+                        : `共 ${files.length} 个文件`}
+                      <span className="pick-count">{formatSize(totalBytes)}</span>
                     </span>
                   ) : (
                     <span className="pick-placeholder">选择一个或多个 PDF 文件</span>
@@ -565,59 +603,51 @@ function App() {
               <div className="field-block">
                 <span className="setting-label">保存</span>
 
-                <div className="save-options">
-                  <label
-                    className={`save-card${outputMode === 'overwrite' ? ' is-checked' : ''}`}
-                  >
-                    <input
-                      type="radio"
-                      name="output-mode"
-                      checked={outputMode === 'overwrite'}
-                      onChange={() => setOutputMode('overwrite')}
-                      disabled={running}
-                    />
-                    <span className="save-card-text">覆盖原文件</span>
-                  </label>
-
-                  <div className="save-right">
-                    <label
-                      className={`save-card${outputMode === 'suffix' ? ' is-checked' : ''}`}
-                    >
-                      <input
-                        type="radio"
-                        name="output-mode"
-                        checked={outputMode === 'suffix'}
-                        onChange={() => setOutputMode('suffix')}
+                <div className="spec-rows">
+                  <div className="spec-row">
+                    <span className="spec-key">保存方式</span>
+                    <div className="segmented">
+                      <button
+                        className={outputMode === 'overwrite' ? 'is-active' : ''}
+                        onClick={() => setOutputMode('overwrite')}
                         disabled={running}
-                      />
-                      <span className="save-card-text">添加后缀</span>
-                    </label>
-
-                    <div
-                      className={`save-card suffix${outputMode === 'suffix' ? '' : ' is-disabled'}`}
-                    >
-                      <span className="save-card-text">后缀名</span>
-                      <input
-                        className="suffix-input"
-                        value={suffix}
-                        onChange={(event) => setSuffix(event.target.value)}
-                        placeholder="-已处理"
-                        disabled={running || outputMode !== 'suffix'}
-                      />
+                      >
+                        覆盖原文件
+                      </button>
+                      <button
+                        className={outputMode === 'suffix' ? 'is-active' : ''}
+                        onClick={() => setOutputMode('suffix')}
+                        disabled={running}
+                      >
+                        添加后缀
+                      </button>
                     </div>
-
-                    <button
-                      type="button"
-                      className={`save-card folder${outputMode === 'suffix' ? '' : ' is-disabled'}`}
-                      onClick={handlePickOutputDir}
-                      disabled={running || outputMode !== 'suffix'}
-                    >
-                      <span className="save-card-text">选择文件夹</span>
-                      <span className="folder-path" title={outputDir}>
-                        {outputDir || '默认：原文件目录'}
-                      </span>
-                    </button>
                   </div>
+
+                  <div className={`spec-row${outputMode === 'suffix' ? '' : ' is-muted'}`}>
+                    <span className="spec-key">后缀名</span>
+                    <input
+                      className="suffix-input"
+                      value={suffix}
+                      onChange={(event) => setSuffix(event.target.value)}
+                      placeholder="-已处理"
+                      disabled={running || outputMode !== 'suffix'}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`spec-row spec-row-action${
+                      outputMode === 'suffix' ? '' : ' is-muted'
+                    }`}
+                    onClick={handlePickOutputDir}
+                    disabled={running || outputMode !== 'suffix'}
+                  >
+                    <span className="spec-key">输出位置</span>
+                    <span className="folder-path" title={outputDir}>
+                      {outputDir || '默认：原文件目录'}
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -656,12 +686,10 @@ function App() {
                     : `开始虚拟打印${files.length > 1 ? `（${files.length}）` : ''}`}
                 </button>
               </div>
-            </section>
+              </section>
+            </>
           ) : (
-            <section className="settings-pane empty-tool">
-              <h2>{activeTool.name}</h2>
-              <span>功能开发中</span>
-            </section>
+            <div className="blank-page" />
           )}
         </div>
       </main>

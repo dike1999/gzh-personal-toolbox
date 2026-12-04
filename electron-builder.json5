@@ -3,7 +3,7 @@
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
   "appId": "com.dike.personal-toolbox",
   "asar": true,
-  "productName": "个人工具箱",
+  "productName": "GZH 个人工具箱",
   "directories": {
     "output": "release/${version}"
   },

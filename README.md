@@ -1,4 +1,4 @@
-# 个人工具箱（Personal Toolbox）
+# GZH · 个人工具箱
 
 [![release](https://img.shields.io/github/v/release/dike1999/pdf-printer)](https://github.com/dike1999/pdf-printer/releases)
 [![license](https://img.shields.io/github/license/dike1999/pdf-printer)](LICENSE)
@@ -59,10 +59,10 @@
 
 | 平台 | 产物 |
 | --- | --- |
-| Windows x64 | `个人工具箱-<version>-win-x64-Setup.exe`（安装版） |
-| Windows x64 | `个人工具箱-<version>-win-x64.zip`（免安装） |
-| macOS Apple Silicon | `个人工具箱-<version>-mac-arm64.dmg` |
-| macOS Intel | `个人工具箱-<version>-mac-x64.dmg` |
+| Windows x64 | `GZH 个人工具箱-<version>-win-x64-Setup.exe`（安装版） |
+| Windows x64 | `GZH 个人工具箱-<version>-win-x64.zip`（免安装） |
+| macOS Apple Silicon | `GZH 个人工具箱-<version>-mac-arm64.dmg` |
+| macOS Intel | `GZH 个人工具箱-<version>-mac-x64.dmg` |
 | macOS | 对应 `.zip` 免安装版 |
 
 安装包未签名：macOS 首次打开需右键「打开」，Windows 会触发 SmartScreen，选择「更多信息 → 仍要运行」。

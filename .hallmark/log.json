@@ -1,6 +1,26 @@
 [
  {
   "mode": "redesign",
+  "depth": "restyle",
+  "scope": "app",
+  "theme": "ribbon",
+  "axes": "light/grotesk-sans/chromatic-teal",
+  "shape": "kept: left rail, preview/settings split",
+  "signature": "kept: the batch run ledger",
+  "nav": "kept",
+  "hero": "kept",
+  "sections": [
+   "tool rail",
+   "preview",
+   "settings",
+   "run ledger"
+  ],
+  "waived": [],
+  "prompt": "premium personal toolbox desktop app, refined",
+  "date": "2026-12-04"
+ },
+ {
+  "mode": "redesign",
   "depth": "full",
   "scope": "app",
   "theme": "console",
