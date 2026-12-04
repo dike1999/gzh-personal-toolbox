@@ -18,7 +18,7 @@ export const TOOLS: ToolDefinition[] = [
   { id: 'auto-watermark', name: '自动打水印' },
 ]
 
-export type ThemeName = 'dark' | 'warm'
+export type ThemeName = 'light' | 'dark' | 'system'
 
 export interface ThemeDefinition {
   id: ThemeName
@@ -26,6 +26,7 @@ export interface ThemeDefinition {
 }
 
 export const THEMES: ThemeDefinition[] = [
+  { id: 'light', label: '浅色' },
   { id: 'dark', label: '深色' },
-  { id: 'warm', label: '暖色' },
+  { id: 'system', label: '跟随系统' },
 ]

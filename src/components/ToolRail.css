@@ -9,6 +9,35 @@
   border-right: var(--rule-hair) solid var(--color-rule);
 }
 
+.tool-rail.is-collapsed {
+  padding: 10px 0;
+}
+
+.tool-rail.is-collapsed .rail-brand {
+  justify-content: center;
+  padding: 0 0 10px;
+}
+
+.rail-expand-inline {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-part);
+  background: transparent;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.rail-expand-inline:hover {
+  background: var(--color-paper-2);
+  color: var(--color-accent);
+}
+
 .rail-brand {
   flex: none;
   display: flex;
@@ -16,6 +45,28 @@
   gap: var(--space-sm);
   padding: 4px 6px var(--space-md);
   border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.rail-collapse {
+  flex: none;
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: var(--rule-hair) solid transparent;
+  border-radius: var(--radius-part);
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.rail-collapse:hover {
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
 }
 
 .rail-mark {
@@ -96,6 +147,29 @@
   letter-spacing: var(--tracking-display);
 }
 
+.tool-entry-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted);
+}
+
+.tool-entry.is-active .tool-entry-icon {
+  color: var(--color-accent);
+}
+
+.tool-rail.is-collapsed .tool-entry {
+  justify-content: center;
+  padding: 0;
+  border-left-width: 2px;
+}
+
+.tool-rail.is-collapsed .tool-entry-index,
+.tool-rail.is-collapsed .tool-entry-name,
+.tool-rail.is-collapsed .tool-entry-state {
+  display: none;
+}
+
 .tool-entry-state {
   flex: none;
   font-family: var(--font-outlier);
@@ -106,7 +180,17 @@
 .settings-wrap {
   position: relative;
   flex: none;
+  width: 100%;
   margin-top: var(--space-sm);
+}
+
+.tool-rail.is-collapsed .settings-trigger {
+  justify-content: center;
+  padding: 10px 0;
+}
+
+.tool-rail.is-collapsed .settings-label {
+  display: none;
 }
 
 .settings-trigger {

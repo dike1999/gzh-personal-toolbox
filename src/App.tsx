@@ -11,32 +11,59 @@ import { useVirtualPrint } from './pages/virtualPrint/useVirtualPrint'
 
 function App() {
   const [toolIndex, setToolIndex] = useState(0)
-  const [theme, setTheme] = useState<ThemeName>(() =>
-    localStorage.getItem('toolbox.theme') === 'warm' ? 'warm' : 'dark',
+  const [theme, setTheme] = useState<ThemeName>(() => {
+    const saved = localStorage.getItem('toolbox.theme')
+    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved
+    if (saved === 'warm') return 'light'
+    return 'light'
+  })
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
+  )
+  const [railCollapsed, setRailCollapsed] = useState(
+    () => localStorage.getItem('toolbox.railCollapsed') === '1',
   )
   const virtualPrint = useVirtualPrint()
 
   const activeTool = TOOLS[toolIndex]
   const isVirtualPrint = activeTool.id === 'virtual-print'
+  const resolvedTheme: 'light' | 'dark' =
+    theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
+    document.documentElement.dataset.theme = resolvedTheme
     localStorage.setItem('toolbox.theme', theme)
-  }, [theme])
+  }, [theme, resolvedTheme])
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    function handleChange(event: MediaQueryListEvent) {
+      setSystemDark(event.matches)
+    }
+    media.addEventListener('change', handleChange)
+    return () => media.removeEventListener('change', handleChange)
+  }, [])
 
   useEffect(() => {
     document.title = activeTool.name
   }, [activeTool])
 
+  useEffect(() => {
+    localStorage.setItem('toolbox.railCollapsed', railCollapsed ? '1' : '0')
+  }, [railCollapsed])
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell${railCollapsed ? ' is-rail-collapsed' : ''}`}>
       <ToolRail
         tools={TOOLS}
         activeIndex={toolIndex}
         disabled={virtualPrint.running}
+        collapsed={railCollapsed}
         theme={theme}
         onSelect={setToolIndex}
         onThemeChange={setTheme}
+        onCollapse={() => setRailCollapsed(true)}
+        onExpand={() => setRailCollapsed(false)}
       />
 
       <main className="workspace">

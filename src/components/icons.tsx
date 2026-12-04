@@ -71,3 +71,69 @@ export function ToolboxMark() {
     </svg>
   )
 }
+
+export function PanelIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+      <path d="M9 4.5v15" />
+    </svg>
+  )
+}
+
+export function PrintIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6.5 9V3.5h11V9" />
+      <path d="M5 9h14v5.5H5z" />
+      <path d="M7.5 14.5H6v6h12v-6h-1.5" />
+      <path d="M7.5 17.5h9" />
+    </svg>
+  )
+}
+
+export function WatermarkIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.5c3.6 4.2 5.5 7 5.5 9.7A5.5 5.5 0 0 1 6.5 13.2c0-2.7 1.9-5.5 5.5-9.7Z" />
+      <path d="M9 16.5c1.8 1 4.2 1 6 0" />
+    </svg>
+  )
+}
+
+export function LockIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+      <path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
+      <path d="M12 14.5v2" />
+    </svg>
+  )
+}
+
+export function PencilIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 20l1.2-4.2L16.5 4.5a1.6 1.6 0 0 1 2.2 0l.8.8a1.6 1.6 0 0 1 0 2.2L8.2 18.8 4 20Z" />
+      <path d="M13.5 7.5l3 3" />
+    </svg>
+  )
+}
+
+export function StampIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 4.5h8V8a2 2 0 0 1 2 2v2.5H6V10a2 2 0 0 1 2-2V4.5Z" />
+      <path d="M4.5 12.5h15v4h-15z" />
+      <path d="M7 19.5h10" />
+    </svg>
+  )
+}
