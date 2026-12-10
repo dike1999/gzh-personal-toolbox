@@ -66,9 +66,11 @@ function renderWatermarkImage(
 
   const fontSpec = `500 ${fontSizePx}px ${fontFamily}`
   context.font = fontSpec
-  const measured = context.measureText(text)
-  const logicalWidth = Math.ceil(measured.width) + pad * 2
-  const logicalHeight = Math.ceil(fontSizePx * 1.4) + pad * 2
+  const lines = text.split(/\r?\n/)
+  const measured = Math.max(...lines.map((line) => context.measureText(line || ' ').width))
+  const lineHeight = fontSizePx * 1.35
+  const logicalWidth = Math.ceil(measured) + pad * 2
+  const logicalHeight = Math.ceil(lineHeight * lines.length) + pad * 2
 
   canvas.width = Math.ceil(logicalWidth * scale)
   canvas.height = Math.ceil(logicalHeight * scale)
@@ -76,7 +78,9 @@ function renderWatermarkImage(
   context.font = fontSpec
   context.textBaseline = 'middle'
   context.fillStyle = color
-  context.fillText(text, pad, logicalHeight / 2)
+  lines.forEach((line, index) => {
+    context.fillText(line, pad, pad + lineHeight * (index + 0.5))
+  })
 
   return {
     dataUrl: canvas.toDataURL('image/png'),
@@ -88,6 +92,7 @@ function renderWatermarkImage(
 export interface AutoWatermarkModel {
   mode: 'text' | 'image'
   files: PdfFileInfo[]
+  selectedFile: PdfFileInfo | null
   folderPath: string
   text: string
   fontId: string
@@ -105,7 +110,9 @@ export interface AutoWatermarkModel {
   yPct: number
   rows: number
   cols: number
-  pageRange: 'all' | 'odd' | 'even'
+  pageRange: 'all' | 'odd' | 'even' | 'custom'
+  customPages: string
+  editable: boolean
   outputMode: 'overwrite' | 'suffix'
   suffix: string
   outputDir: string
@@ -129,7 +136,9 @@ export interface AutoWatermarkModel {
   adjustSize: (delta: number) => void
   setRows: (value: number) => void
   setCols: (value: number) => void
-  setPageRange: (value: 'all' | 'odd' | 'even') => void
+  setPageRange: (value: 'all' | 'odd' | 'even' | 'custom') => void
+  setCustomPages: (value: string) => void
+  setEditable: (value: boolean) => void
   setOutputMode: (value: 'overwrite' | 'suffix') => void
   setSuffix: (value: string) => void
   pickFiles: () => Promise<void>
@@ -137,18 +146,20 @@ export interface AutoWatermarkModel {
   pickOutputDir: () => Promise<void>
   clear: () => void
   removeFile: (path: string) => void
+  selectFile: (path: string) => void
   run: () => Promise<void>
 }
 
 export function useAutoWatermark(): AutoWatermarkModel {
   const [mode, setMode] = useState<'text' | 'image'>('text')
   const [files, setFiles] = useState<PdfFileInfo[]>([])
+  const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [folderPath, setFolderPath] = useState('')
   const [text, setText] = useState('内部资料 · 禁止外传')
   const [fontId, setFontId] = useState('cjk-sans')
   const [fontSize, setFontSize] = useState(28)
   const [opacity, setOpacity] = useState(30)
-  const [rotation, setRotation] = useState(0)
+  const [rotation, setRotation] = useState(45)
   const [color, setColor] = useState('#8a8a8a')
   const [imageDataUrl, setImageDataUrl] = useState('')
   const [imageName, setImageName] = useState('')
@@ -161,7 +172,9 @@ export function useAutoWatermark(): AutoWatermarkModel {
   const [yPct, setYPct] = useState(0.5)
   const [rows, setRows] = useState(3)
   const [cols, setCols] = useState(3)
-  const [pageRange, setPageRange] = useState<'all' | 'odd' | 'even'>('all')
+  const [pageRange, setPageRange] = useState<'all' | 'odd' | 'even' | 'custom'>('all')
+  const [customPages, setCustomPages] = useState('')
+  const [editable, setEditable] = useState(true)
   const [outputMode, setOutputMode] = useState<'overwrite' | 'suffix'>('suffix')
   const [suffix, setSuffix] = useState('-水印')
   const [outputDir, setOutputDir] = useState('')
@@ -172,6 +185,8 @@ export function useAutoWatermark(): AutoWatermarkModel {
   const [error, setError] = useState('')
 
   const font = WATERMARK_FONTS.find((item) => item.id === fontId) ?? WATERMARK_FONTS[0]
+  const selectedFile =
+    files.find((file) => file.path === selectedPath) ?? files[0] ?? null
 
   useEffect(() => {
     if (mode === 'image') {
@@ -205,7 +220,14 @@ export function useAutoWatermark(): AutoWatermarkModel {
   async function pickFiles() {
     const picked = await window.pdfApi.pickFiles()
     if (picked.length === 0) return
-    setFiles(picked)
+    setFiles((prev) => {
+      const merged = [...prev]
+      for (const file of picked) {
+        if (!merged.some((item) => item.path === file.path)) merged.push(file)
+      }
+      return merged
+    })
+    setSelectedPath((prev) => prev ?? picked[0]?.path ?? null)
     setFolderPath('')
     setResult(null)
     setError('')
@@ -214,7 +236,14 @@ export function useAutoWatermark(): AutoWatermarkModel {
   async function pickFolder() {
     const picked = await window.pdfApi.pickFolder()
     if (picked.canceled) return
-    setFiles(picked.files)
+    setFiles((prev) => {
+      const merged = [...prev]
+      for (const file of picked.files) {
+        if (!merged.some((item) => item.path === file.path)) merged.push(file)
+      }
+      return merged
+    })
+    setSelectedPath((prev) => prev ?? picked.files[0]?.path ?? null)
     setFolderPath(picked.folderPath)
     setResult(null)
     setError('')
@@ -228,6 +257,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
 
   function clear() {
     setFiles([])
+    setSelectedPath(null)
     setFolderPath('')
     setResult(null)
     setError('')
@@ -235,6 +265,11 @@ export function useAutoWatermark(): AutoWatermarkModel {
 
   function removeFile(filePath: string) {
     setFiles((prev) => prev.filter((file) => file.path !== filePath))
+    if (filePath === selectedPath) setSelectedPath(null)
+  }
+
+  function selectFile(filePath: string) {
+    setSelectedPath(filePath)
   }
 
   function applyImage(dataUrl: string, width: number, height: number, name: string) {
@@ -280,7 +315,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
         ? { mode: 'tile', rows, cols }
         : layoutMode === 'custom'
           ? { mode: 'custom', xPct, yPct }
-        : layoutMode === 'position'
+        : position !== 'center'
           ? { mode: 'position', position }
           : { mode: 'center' }
 
@@ -292,10 +327,13 @@ export function useAutoWatermark(): AutoWatermarkModel {
           suffix,
           outputDir,
           pageRange,
+          customPages,
+          editable,
           watermark: {
             ...preview,
             opacity: opacity / 100,
             rotation,
+            label: mode === 'image' ? imageName : text,
           },
           layout,
         },
@@ -320,6 +358,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
   return {
     mode,
     files,
+    selectedFile,
     folderPath,
     text,
     fontId,
@@ -338,6 +377,8 @@ export function useAutoWatermark(): AutoWatermarkModel {
     rows,
     cols,
     pageRange,
+    customPages,
+    editable,
     outputMode,
     suffix,
     outputDir,
@@ -362,6 +403,8 @@ export function useAutoWatermark(): AutoWatermarkModel {
     setRows,
     setCols,
     setPageRange,
+    setCustomPages,
+    setEditable,
     setOutputMode,
     setSuffix,
     pickFiles,
@@ -369,6 +412,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
     pickOutputDir,
     clear,
     removeFile,
+    selectFile,
     run,
   }
 }

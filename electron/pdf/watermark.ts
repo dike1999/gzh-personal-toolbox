@@ -4,8 +4,13 @@ import {
   degrees,
   EncryptedPDFError,
   PDFDocument,
+  PDFDict,
+  PDFHexString,
   PDFImage,
+  PDFName,
   PDFPage,
+  PDFRef,
+  PDFString,
 } from 'pdf-lib'
 import { PdfProcessError, prepareDocumentForEditing } from './processor'
 import type {
@@ -140,6 +145,179 @@ function drawWatermarkOnPage(
   }
 }
 
+function watermarkPoints(
+  page: PDFPage,
+  width: number,
+  height: number,
+  layout: WatermarkLayout,
+): Array<{ cx: number; cy: number }> {
+  const pageSize = page.getSize()
+  const margin = 40
+  const points: Array<{ cx: number; cy: number }> = []
+
+  if (layout.mode === 'tile') {
+    const rows = Math.min(8, Math.max(1, layout.rows ?? 3))
+    const cols = Math.min(8, Math.max(1, layout.cols ?? 3))
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < cols; col += 1) {
+        points.push({
+          cx:
+            cols === 1
+              ? pageSize.width / 2
+              : margin + ((pageSize.width - margin * 2) * col) / (cols - 1),
+          cy:
+            rows === 1
+              ? pageSize.height / 2
+              : margin + ((pageSize.height - margin * 2) * row) / (rows - 1),
+        })
+      }
+    }
+  } else if (layout.mode === 'custom') {
+    const xPct = Math.min(0.98, Math.max(0.02, layout.xPct ?? 0.5))
+    const yPct = Math.min(0.98, Math.max(0.02, layout.yPct ?? 0.5))
+    points.push({ cx: pageSize.width * xPct, cy: pageSize.height * (1 - yPct) })
+  } else if (layout.mode === 'position') {
+    const position = layout.position ?? 'center'
+    const [vertical, horizontal] = position.split('-')
+    points.push({
+      cx:
+        horizontal === 'left'
+          ? margin + width / 2
+          : horizontal === 'right'
+            ? pageSize.width - margin - width / 2
+            : pageSize.width / 2,
+      cy:
+        vertical === 'top'
+          ? pageSize.height - margin - height / 2
+          : vertical === 'bottom'
+            ? margin + height / 2
+            : pageSize.height / 2,
+    })
+  } else {
+    points.push({ cx: pageSize.width / 2, cy: pageSize.height / 2 })
+  }
+  return points
+}
+
+function rotatedBounds(width: number, height: number, rotation: number): {
+  width: number
+  height: number
+  dx: number
+  dy: number
+  cos: number
+  sin: number
+} {
+  const rad = (rotation * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const corners = [
+    [0, 0],
+    [width * cos, width * sin],
+    [-height * sin, height * cos],
+    [width * cos - height * sin, width * sin + height * cos],
+  ]
+  const xs = corners.map(([x]) => x)
+  const ys = corners.map(([, y]) => y)
+  const minX = Math.min(...xs)
+  const minY = Math.min(...ys)
+  return {
+    width: Math.max(...xs) - minX,
+    height: Math.max(...ys) - minY,
+    dx: -minX,
+    dy: -minY,
+    cos,
+    sin,
+  }
+}
+
+function number(value: number): string {
+  return Number(value.toFixed(4)).toString()
+}
+
+function addWatermarkAnnotation(
+  doc: PDFDocument,
+  page: PDFPage,
+  image: PDFImage,
+  watermark: WatermarkImage,
+  point: { cx: number; cy: number },
+): void {
+  const bounds = rotatedBounds(watermark.widthPt, watermark.heightPt, watermark.rotation)
+  const alpha = Math.min(1, Math.max(0.05, watermark.opacity))
+  const content = `q /Gswm gs ${number(bounds.cos)} ${number(bounds.sin)} ${number(
+    -bounds.sin,
+  )} ${number(bounds.cos)} ${number(bounds.dx)} ${number(bounds.dy)} cm /Im0 Do Q`
+  const form = {
+    Type: 'XObject',
+    Subtype: 'Form',
+    FormType: 1,
+    BBox: [0, 0, bounds.width, bounds.height],
+    Resources: {
+      XObject: { Im0: image.ref },
+      ExtGState: { Gswm: { Type: 'ExtGState', ca: alpha, CA: alpha } },
+    },
+  }
+  const appearance = doc.context.register(doc.context.stream(content, form))
+  const annot = doc.context.obj({
+    Type: 'Annot',
+    Subtype: 'Stamp',
+    Rect: [
+      point.cx - bounds.width / 2,
+      point.cy - bounds.height / 2,
+      point.cx + bounds.width / 2,
+      point.cy + bounds.height / 2,
+    ],
+    F: 4,
+    NM: PDFString.of(`gzh-watermark-${Date.now()}`),
+    T: PDFHexString.fromText('GZH Watermark'),
+    Contents: PDFHexString.fromText(watermark.label || 'watermark'),
+    AP: doc.context.obj({ N: appearance }),
+  })
+  page.node.addAnnot(doc.context.register(annot))
+}
+
+function removeExistingWatermarks(page: PDFPage, doc: PDFDocument): void {
+  const annots = page.node.Annots()
+  if (!annots) return
+  for (let index = annots.size() - 1; index >= 0; index -= 1) {
+    const ref = annots.get(index)
+    if (!(ref instanceof PDFRef)) continue
+    const annot = doc.context.lookup(ref)
+    if (!(annot instanceof PDFDict)) continue
+    const name = annot.get(PDFName.of('NM'))
+    if (name instanceof PDFString || name instanceof PDFHexString) {
+      if (name.decodeText().startsWith('gzh-watermark-')) {
+        page.node.removeAnnot(ref)
+      }
+    }
+  }
+}
+
+function wantedPage(
+  pageNumber: number,
+  options: WatermarkOptions,
+  customPages: Set<number> | null,
+): boolean {
+  if (options.pageRange === 'all') return true
+  if (options.pageRange === 'odd') return pageNumber % 2 === 1
+  if (options.pageRange === 'even') return pageNumber % 2 === 0
+  return customPages?.has(pageNumber) ?? false
+}
+
+function parseCustomPages(raw: string, pageCount: number): Set<number> {
+  const pages = new Set<number>()
+  for (const token of raw.split(/[,，\s]+/)) {
+    if (!token) continue
+    const match = token.match(/^(\d+)(?:-(\d+))?$/)
+    if (!match) continue
+    const start = Number(match[1])
+    const end = match[2] ? Number(match[2]) : start
+    for (let page = Math.min(start, end); page <= Math.max(start, end); page += 1) {
+      if (page >= 1 && page <= pageCount) pages.add(page)
+    }
+  }
+  return pages
+}
+
 export async function processWatermarkPdf(
   inputPath: string,
   options: WatermarkOptions,
@@ -165,15 +343,25 @@ export async function processWatermarkPdf(
 
   const watermarkImage = await doc.embedPng(decodePng(options.watermark.dataUrl))
   const pages = doc.getPages()
+  const customPages =
+    options.pageRange === 'custom' ? parseCustomPages(options.customPages, pages.length) : null
   let affected = 0
   pages.forEach((page, index) => {
     const pageNumber = index + 1
-    const wanted =
-      options.pageRange === 'all' ||
-      (options.pageRange === 'odd' && pageNumber % 2 === 1) ||
-      (options.pageRange === 'even' && pageNumber % 2 === 0)
-    if (!wanted) return
-    drawWatermarkOnPage(page, watermarkImage, options.watermark, options.layout)
+    if (!wantedPage(pageNumber, options, customPages)) return
+    if (options.editable) {
+      removeExistingWatermarks(page, doc)
+      for (const point of watermarkPoints(
+        page,
+        options.watermark.widthPt,
+        options.watermark.heightPt,
+        options.layout,
+      )) {
+        addWatermarkAnnotation(doc, page, watermarkImage, options.watermark, point)
+      }
+    } else {
+      drawWatermarkOnPage(page, watermarkImage, options.watermark, options.layout)
+    }
     affected += 1
   })
 

@@ -42,6 +42,7 @@ let win: BrowserWindow | null = null
 function createWindow() {
   win = new BrowserWindow({
     title: 'GZH · 个人工具箱',
+    icon: path.join(process.env.APP_ROOT, 'build', 'icon.png'),
     width: 1180,
     height: 820,
     minWidth: 900,
@@ -383,6 +384,12 @@ ipcMain.handle(
     ) {
       return { ok: false, code: 'invalid', message: '水印布局不合法' }
     }
+    if (!['all', 'odd', 'even', 'custom'].includes(parsed.pageRange ?? '')) {
+      return { ok: false, code: 'invalid', message: '页面范围不合法' }
+    }
+    if (parsed.pageRange === 'custom' && !String(parsed.customPages ?? '').trim()) {
+      return { ok: false, code: 'invalid', message: '请填写自定义页码，例如 1-3,5' }
+    }
 
     try {
       const result = await runWatermarkBatch(
@@ -423,6 +430,16 @@ function openPdfPreview(targetPath: string): BrowserWindow {
 ipcMain.handle('pdf:preview', async (_event, targetPath: unknown) => {
   if (typeof targetPath !== 'string' || !targetPath) return
   openPdfPreview(targetPath)
+})
+
+ipcMain.handle('pdf:read', async (_event, targetPath: unknown) => {
+  if (typeof targetPath !== 'string' || !targetPath) return null
+  try {
+    const buffer = await fs.readFile(targetPath)
+    return new Uint8Array(buffer)
+  } catch {
+    return null
+  }
 })
 
 ipcMain.handle('pdf:print', async (_event, targetPath: unknown) => {
@@ -473,6 +490,9 @@ if (!hasLock) {
   })
 
   app.whenReady().then(() => {
+    if (process.platform === 'darwin' && app.dock) {
+      app.dock.setIcon(path.join(process.env.APP_ROOT!, 'build', 'icon.png'))
+    }
     protocol.registerFileProtocol('pdfview', (request, callback) => {
       try {
         const url = new URL(request.url)

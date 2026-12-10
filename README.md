@@ -93,6 +93,22 @@ npm run dev
 | `npm run dist:win` | 打包 Windows NSIS + zip（x64） |
 | `npm run dist:all` | 同时打包 macOS 与 Windows |
 
+## 更换应用图标
+
+把新的方形原图放到任意位置后执行（需要 macOS 的 `swift` / `sips` / `iconutil`）：
+
+```bash
+scripts/build-icons.sh /path/to/icon.png
+```
+
+脚本会：
+
+1. 自动裁掉外围留白、投影和「AI生成」等水印区域
+2. 套用 Apple 图标网格：1024 画布、824 内容、100px 四周留白、22.5% 圆角
+3. 生成 `build/icon.png`、`build/icon.icns`、`build/icon.ico`
+
+`electron-builder.json5` 与开发态 Dock 图标会自动使用这些文件。
+
 打包产物目录为 `release/<package.json 的 version>/`。
 
 ## 发布流程

@@ -361,6 +361,25 @@
   font-family: var(--font-body);
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out);
+  border-radius: var(--radius-part);
+}
+
+.spec-row-action:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+}
+
+.spec-row-action .spec-key {
+  color: var(--color-ink-2);
+}
+
+.folder-picker {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .spec-row.is-muted {
@@ -395,6 +414,19 @@
   font-size: 10.5px;
   color: var(--color-muted);
   text-align: right;
+}
+
+.folder-pick-action {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: var(--radius-part);
+  color: var(--color-accent);
+  font-family: var(--font-body);
+  font-size: 10.5px;
 }
 
 .check-row {

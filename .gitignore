@@ -27,6 +27,9 @@ dist-ssr
 
 tests
 
+build/icon.iconset
+build/icon-source.png
+
 AGENTS.md
 CLAUDE.md
 SECURITY.md

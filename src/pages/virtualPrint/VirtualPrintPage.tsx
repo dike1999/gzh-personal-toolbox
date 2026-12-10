@@ -1,5 +1,6 @@
 import { formatSize } from '../../lib/format'
 import './VirtualPrintPage.css'
+import { FolderIcon } from '../../components/icons'
 import type { VirtualPrintModel } from './useVirtualPrint'
 
 interface VirtualPrintPageProps {
@@ -177,8 +178,14 @@ export default function VirtualPrintPage({ vm }: VirtualPrintPageProps) {
               disabled={vm.running || vm.outputMode !== 'suffix'}
             >
               <span className="spec-key">输出位置</span>
-              <span className="folder-path" title={vm.outputDir}>
-                {vm.outputDir || '默认：原文件目录'}
+                <span className="folder-picker">
+                  <span className="folder-path" title={vm.outputDir}>
+                    {vm.outputDir || '默认：原文件目录'}
+                  </span>
+                  <span className="folder-pick-action">
+                    <FolderIcon />
+                    选择
+                  </span>
               </span>
             </button>
           </div>

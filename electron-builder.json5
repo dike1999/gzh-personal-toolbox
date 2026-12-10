@@ -12,6 +12,7 @@
     "dist-electron"
   ],
   "mac": {
+    "icon": "build/icon.icns",
     "category": "public.app-category.productivity",
     "target": [
       {
@@ -26,6 +27,7 @@
     "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
   },
   "win": {
+    "icon": "build/icon.ico",
     "target": [
       {
         "target": "nsis",
@@ -39,6 +41,8 @@
     "artifactName": "${productName}-${version}-win-${arch}.${ext}"
   },
   "nsis": {
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
     "oneClick": false,
     "perMachine": false,
     "allowToChangeInstallationDirectory": true,

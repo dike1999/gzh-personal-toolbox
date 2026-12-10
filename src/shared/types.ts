@@ -120,6 +120,7 @@ export interface WatermarkImage {
   heightPt: number
   opacity: number
   rotation: number
+  label: string
 }
 
 export interface WatermarkLayout {
@@ -135,7 +136,9 @@ export interface WatermarkOptions {
   outputMode: 'overwrite' | 'suffix'
   suffix: string
   outputDir: string
-  pageRange: 'all' | 'odd' | 'even'
+  pageRange: 'all' | 'odd' | 'even' | 'custom'
+  customPages: string
+  editable: boolean
   watermark: WatermarkImage
   layout: WatermarkLayout
 }
@@ -197,6 +200,7 @@ export interface PdfApi {
   onWatermarkProgress: (
     handler: (progress: PdfBatchProgress) => void,
   ) => () => void
+  readPdf: (targetPath: string) => Promise<Uint8Array | null>
   preview: (targetPath: string) => Promise<void>
   print: (targetPath: string) => Promise<void>
   showInFolder: (targetPath: string) => Promise<void>

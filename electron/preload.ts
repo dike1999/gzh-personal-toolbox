@@ -28,6 +28,7 @@ const pdfApi: PdfApi = {
     ipcRenderer.on('watermark:progress', listener)
     return () => ipcRenderer.removeListener('watermark:progress', listener)
   },
+  readPdf: (targetPath: string) => ipcRenderer.invoke('pdf:read', targetPath),
   preview: (targetPath) => ipcRenderer.invoke('pdf:preview', targetPath),
   print: (targetPath) => ipcRenderer.invoke('pdf:print', targetPath),
   showInFolder: (targetPath) => ipcRenderer.invoke('app:show-in-folder', targetPath),
