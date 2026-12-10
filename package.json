@@ -1,7 +1,7 @@
 {
   "name": "personal-toolbox",
   "private": true,
-  "version": "1.2.6",
+  "version": "1.2.7",
   "description": "个人工具箱桌面应用（Electron），首个模块为虚拟打印与 PDF 水印清理，后续持续扩展",
   "author": "dike",
   "license": "MIT",
