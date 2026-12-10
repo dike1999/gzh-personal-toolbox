@@ -2,16 +2,28 @@ import { useEffect, useState } from 'react'
 import './App.css'
 import ToolRail from './components/ToolRail'
 import { TOOLS } from './shared/tools'
-import type { ThemeName } from './shared/tools'
+import type { ThemeName, ToolId } from './shared/tools'
 import VirtualPrintPage from './pages/virtualPrint/VirtualPrintPage'
 import RunReport from './pages/virtualPrint/components/RunReport'
 import HistoryPanel from './pages/virtualPrint/components/HistoryPanel'
 import NotificationBar from './pages/virtualPrint/components/NotificationBar'
 import { useVirtualPrint } from './pages/virtualPrint/useVirtualPrint'
 import AutoRenamePage from './pages/autoRename/AutoRenamePage'
+import AutoWatermarkPage from './pages/autoWatermark/AutoWatermarkPage'
 
 function App() {
-  const [toolIndex, setToolIndex] = useState(0)
+  const [activeToolId, setActiveToolId] = useState<ToolId>('virtual-print')
+  const [toolOrder, setToolOrder] = useState<ToolId[]>(() => {
+    try {
+      const raw = localStorage.getItem('toolbox.toolOrder')
+      const saved = raw ? (JSON.parse(raw) as ToolId[]) : []
+      const known = TOOLS.map((tool) => tool.id)
+      const ordered = saved.filter((id, index) => known.includes(id) && saved.indexOf(id) === index)
+      return [...ordered, ...known.filter((id) => !ordered.includes(id))]
+    } catch {
+      return TOOLS.map((tool) => tool.id)
+    }
+  })
   const [theme, setTheme] = useState<ThemeName>(() => {
     const saved = localStorage.getItem('toolbox.theme')
     if (saved === 'dark' || saved === 'light' || saved === 'system') return saved
@@ -26,7 +38,10 @@ function App() {
   )
   const virtualPrint = useVirtualPrint()
 
-  const activeTool = TOOLS[toolIndex]
+  const orderedTools = toolOrder
+    .map((id) => TOOLS.find((tool) => tool.id === id))
+    .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool))
+  const activeTool = TOOLS.find((tool) => tool.id === activeToolId) ?? TOOLS[0]
   const isVirtualPrint = activeTool.id === 'virtual-print'
   const resolvedTheme: 'light' | 'dark' =
     theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
@@ -50,18 +65,26 @@ function App() {
   }, [activeTool])
 
   useEffect(() => {
+    localStorage.setItem('toolbox.toolOrder', JSON.stringify(toolOrder))
+  }, [toolOrder])
+
+  useEffect(() => {
     localStorage.setItem('toolbox.railCollapsed', railCollapsed ? '1' : '0')
   }, [railCollapsed])
 
   return (
     <div className={`app-shell${railCollapsed ? ' is-rail-collapsed' : ''}`}>
       <ToolRail
-        tools={TOOLS}
-        activeIndex={toolIndex}
+        tools={orderedTools}
+        activeToolId={activeTool.id}
         disabled={virtualPrint.running}
         collapsed={railCollapsed}
         theme={theme}
-        onSelect={setToolIndex}
+        onSelect={setActiveToolId}
+        onReorder={(order) => {
+          setToolOrder(order)
+          localStorage.setItem('toolbox.toolOrder', JSON.stringify(order))
+        }}
         onThemeChange={setTheme}
         onCollapse={() => setRailCollapsed(true)}
         onExpand={() => setRailCollapsed(false)}
@@ -70,6 +93,8 @@ function App() {
       <main className="workspace">
         {activeTool.id === 'auto-rename' ? (
           <AutoRenamePage />
+        ) : activeTool.id === 'auto-watermark' ? (
+          <AutoWatermarkPage />
         ) : isVirtualPrint ? (
           <VirtualPrintPage vm={virtualPrint} />
         ) : (

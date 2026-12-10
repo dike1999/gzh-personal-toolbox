@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import './ToolRail.css'
 import {
-  GearIcon,
   LockIcon,
   PanelIcon,
   PencilIcon,
@@ -12,6 +11,7 @@ import {
   ToolboxMark,
   WatermarkIcon,
 } from './icons'
+import settingIcon from '../assets/setting.png'
 import type { ThemeName, ToolDefinition, ToolId } from '../shared/tools'
 import { THEMES } from '../shared/tools'
 
@@ -23,13 +23,16 @@ const TOOL_ICONS: Record<ToolId, () => ReactElement> = {
   'auto-watermark': StampIcon,
 }
 
+const AVAILABLE_TOOLS: ToolId[] = ['virtual-print', 'auto-rename', 'auto-watermark']
+
 interface ToolRailProps {
   tools: ToolDefinition[]
-  activeIndex: number
+  activeToolId: ToolId
   disabled: boolean
   collapsed: boolean
   theme: ThemeName
-  onSelect: (index: number) => void
+  onSelect: (id: ToolId) => void
+  onReorder: (order: ToolId[]) => void
   onThemeChange: (theme: ThemeName) => void
   onCollapse: () => void
   onExpand: () => void
@@ -37,17 +40,20 @@ interface ToolRailProps {
 
 export default function ToolRail({
   tools,
-  activeIndex,
+  activeToolId,
   disabled,
   collapsed,
   theme,
   onSelect,
+  onReorder,
   onThemeChange,
   onCollapse,
   onExpand,
 }: ToolRailProps) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+  const [draggingId, setDraggingId] = useState<ToolId | null>(null)
+  const [dropTargetId, setDropTargetId] = useState<ToolId | null>(null)
 
   const activeTheme = THEMES.find((item) => item.id === theme) ?? THEMES[0]
 
@@ -61,6 +67,23 @@ export default function ToolRail({
     document.addEventListener('mousedown', handleOutsideClick)
     return () => document.removeEventListener('mousedown', handleOutsideClick)
   }, [settingsOpen])
+
+  function handleDrop(targetId: ToolId) {
+    if (!draggingId || draggingId === targetId) {
+      setDraggingId(null)
+      setDropTargetId(null)
+      return
+    }
+    const order = tools.map((tool) => tool.id)
+    const from = order.indexOf(draggingId)
+    const to = order.indexOf(targetId)
+    if (from < 0 || to < 0) return
+    const [moved] = order.splice(from, 1)
+    order.splice(to, 0, moved)
+    onReorder(order)
+    setDraggingId(null)
+    setDropTargetId(null)
+  }
 
   return (
     <aside className={`tool-rail${collapsed ? ' is-collapsed' : ''}`}>
@@ -89,17 +112,44 @@ export default function ToolRail({
 
       <nav className="tool-nav" aria-label="小工具列表">
         {tools.map((tool, index) => {
-          const active = index === activeIndex
-          const open = tool.id === 'virtual-print'
+          const active = tool.id === activeToolId
+          const open = AVAILABLE_TOOLS.includes(tool.id)
+          const dragging = tool.id === draggingId
+          const dropTarget = tool.id === dropTargetId && tool.id !== draggingId
           return (
             <button
               key={tool.id}
-              className={`tool-entry${active ? ' is-active' : ''}`}
-              onClick={() => onSelect(index)}
+              className={`tool-entry${active ? ' is-active' : ''}${
+                dragging ? ' is-dragging' : ''
+              }${dropTarget ? ' is-drop-target' : ''}`}
+              onClick={() => onSelect(tool.id)}
               disabled={disabled}
               aria-current={active ? 'page' : undefined}
               aria-label={collapsed ? tool.name : undefined}
               title={collapsed ? tool.name : undefined}
+              draggable={!disabled}
+              onDragStart={(event) => {
+                setDraggingId(tool.id)
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', tool.id)
+              }}
+              onDragOver={(event) => {
+                if (!draggingId || draggingId === tool.id) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setDropTargetId(tool.id)
+              }}
+              onDragLeave={() => {
+                if (dropTargetId === tool.id) setDropTargetId(null)
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                handleDrop(tool.id)
+              }}
+              onDragEnd={() => {
+                setDraggingId(null)
+                setDropTargetId(null)
+              }}
             >
               <span className="tool-entry-icon">{TOOL_ICONS[tool.id]()}</span>
               <span className="tool-entry-index">{String(index + 1).padStart(2, '0')}</span>
@@ -125,7 +175,7 @@ export default function ToolRail({
           title={collapsed ? '设置' : undefined}
           aria-label={collapsed ? '设置' : undefined}
         >
-          <GearIcon />
+          <img className="settings-icon" src={settingIcon} alt="" />
           <span className="settings-label">设置</span>
         </button>
 

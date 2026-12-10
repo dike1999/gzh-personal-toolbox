@@ -13,7 +13,10 @@ import type {
   RenameItemResult,
   RenamePair,
   RenameResponse,
+  WatermarkOptions,
+  WatermarkResponse,
 } from '../src/shared/types'
+import { runWatermarkBatch } from './pdf/watermark'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -342,6 +345,62 @@ ipcMain.handle('app:rename', async (_event, pairs: unknown): Promise<RenameRespo
     },
   }
 })
+
+ipcMain.handle(
+  'watermark:run',
+  async (
+    event,
+    inputPaths: unknown,
+    options: unknown,
+  ): Promise<WatermarkResponse> => {
+    if (
+      !Array.isArray(inputPaths) ||
+      inputPaths.length === 0 ||
+      inputPaths.some((item) => typeof item !== 'string' || !item)
+    ) {
+      return { ok: false, code: 'invalid', message: '请先选择要处理的 PDF 文件' }
+    }
+
+    const parsed = (options ?? {}) as Partial<WatermarkOptions>
+    const watermark = parsed.watermark
+    if (
+      !watermark ||
+      typeof watermark.dataUrl !== 'string' ||
+      !watermark.dataUrl ||
+      typeof watermark.widthPt !== 'number' ||
+      typeof watermark.heightPt !== 'number' ||
+      typeof watermark.opacity !== 'number' ||
+      typeof watermark.rotation !== 'number'
+    ) {
+      return { ok: false, code: 'invalid', message: '水印参数不合法' }
+    }
+    if (parsed.outputMode !== 'overwrite' && parsed.outputMode !== 'suffix') {
+      return { ok: false, code: 'invalid', message: '请选择保存方式' }
+    }
+    if (
+      !parsed.layout ||
+      !['center', 'position', 'tile', 'custom'].includes(parsed.layout.mode)
+    ) {
+      return { ok: false, code: 'invalid', message: '水印布局不合法' }
+    }
+
+    try {
+      const result = await runWatermarkBatch(
+        inputPaths as string[],
+        parsed as WatermarkOptions,
+        (done, total, currentName) =>
+          event.sender.send('watermark:progress', { done, total, currentName }),
+      )
+      return { ok: true, result }
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'unknown',
+        message: (error as Error).message,
+      }
+    }
+  },
+)
 
 function openPdfPreview(targetPath: string): BrowserWindow {
   const preview = new BrowserWindow({

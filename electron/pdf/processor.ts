@@ -181,6 +181,11 @@ function applyDocumentTitle(doc: PDFDocument, inputPath: string): void {
   }
 }
 
+export function prepareDocumentForEditing(doc: PDFDocument, inputPath: string): void {
+  stripSignatureObjects(doc)
+  applyDocumentTitle(doc, inputPath)
+}
+
 function stripSignatureObjects(doc: PDFDocument): void {
   const acroForm = doc.catalog.get(PDFName.of('AcroForm'))
   if (acroForm instanceof PDFDict) {
@@ -405,8 +410,7 @@ export async function processPdfTo(
   const startedAt = Date.now()
 
   const { doc, signed } = await loadPdf(inputPath)
-  stripSignatureObjects(doc)
-  applyDocumentTitle(doc, inputPath)
+  prepareDocumentForEditing(doc, inputPath)
 
   const pageCount = doc.getPageCount()
   const detected = scanWatermarkAnnotations(doc)

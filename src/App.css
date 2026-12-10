@@ -20,6 +20,7 @@
   --color-bad: #c4685a;
   --color-bad-soft: #33201c;
   --color-float: #181d18;
+  --color-sheet: #ffffff;
   --shadow-float: 0 16px 32px -22px rgba(0, 0, 0, 0.8);
   --font-display: "Bricolage Grotesque", "PingFang SC", ui-sans-serif, system-ui, sans-serif;
   --font-body: "IBM Plex Sans", "PingFang SC", ui-sans-serif, system-ui, sans-serif;
@@ -50,6 +51,7 @@
   --color-bad: #c62828;
   --color-bad-soft: #fdecea;
   --color-float: #ffffff;
+  --color-sheet: #ffffff;
   --shadow-float: 0 16px 32px -22px rgba(0, 0, 0, 0.18);
 }
 

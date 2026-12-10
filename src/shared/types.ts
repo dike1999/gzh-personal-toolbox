@@ -101,6 +101,66 @@ export type RenameResponse =
   | { ok: true; result: RenameResult }
   | { ok: false; code: PdfErrorCode; message: string }
 
+export type WatermarkLayoutMode = 'center' | 'position' | 'tile' | 'custom'
+
+export type WatermarkPosition =
+  | 'top-left'
+  | 'top'
+  | 'top-right'
+  | 'left'
+  | 'center'
+  | 'right'
+  | 'bottom-left'
+  | 'bottom'
+  | 'bottom-right'
+
+export interface WatermarkImage {
+  dataUrl: string
+  widthPt: number
+  heightPt: number
+  opacity: number
+  rotation: number
+}
+
+export interface WatermarkLayout {
+  mode: WatermarkLayoutMode
+  position?: WatermarkPosition
+  rows?: number
+  cols?: number
+  xPct?: number
+  yPct?: number
+}
+
+export interface WatermarkOptions {
+  outputMode: 'overwrite' | 'suffix'
+  suffix: string
+  outputDir: string
+  pageRange: 'all' | 'odd' | 'even'
+  watermark: WatermarkImage
+  layout: WatermarkLayout
+}
+
+export interface WatermarkItemResult {
+  inputPath: string
+  inputName: string
+  ok: boolean
+  outputPath?: string
+  pages?: number
+  message?: string
+}
+
+export interface WatermarkResult {
+  total: number
+  succeeded: number
+  failed: number
+  items: WatermarkItemResult[]
+  durationMs: number
+}
+
+export type WatermarkResponse =
+  | { ok: true; result: WatermarkResult }
+  | { ok: false; code: PdfErrorCode; message: string }
+
 export interface PdfFolderPickResult {
   canceled: boolean
   folderPath: string
@@ -130,6 +190,13 @@ export interface PdfApi {
   ) => Promise<PdfBatchResponse>
   onBatchProgress: (handler: (progress: PdfBatchProgress) => void) => () => void
   rename: (pairs: RenamePair[]) => Promise<RenameResponse>
+  runWatermark: (
+    inputPaths: string[],
+    options: WatermarkOptions,
+  ) => Promise<WatermarkResponse>
+  onWatermarkProgress: (
+    handler: (progress: PdfBatchProgress) => void,
+  ) => () => void
   preview: (targetPath: string) => Promise<void>
   print: (targetPath: string) => Promise<void>
   showInFolder: (targetPath: string) => Promise<void>

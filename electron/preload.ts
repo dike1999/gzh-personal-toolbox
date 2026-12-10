@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { PdfApi, PdfBatchProgress, RenamePair } from '../src/shared/types'
+import type {
+  PdfApi,
+  PdfBatchProgress,
+  RenamePair,
+  WatermarkOptions,
+} from '../src/shared/types'
 
 const pdfApi: PdfApi = {
   pickFiles: () => ipcRenderer.invoke('pdf:pick-files'),
@@ -15,6 +20,14 @@ const pdfApi: PdfApi = {
     return () => ipcRenderer.removeListener('pdf:batch-progress', listener)
   },
   rename: (pairs: RenamePair[]) => ipcRenderer.invoke('app:rename', pairs),
+  runWatermark: (inputPaths: string[], options: WatermarkOptions) =>
+    ipcRenderer.invoke('watermark:run', inputPaths, options),
+  onWatermarkProgress: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: PdfBatchProgress) =>
+      handler(progress)
+    ipcRenderer.on('watermark:progress', listener)
+    return () => ipcRenderer.removeListener('watermark:progress', listener)
+  },
   preview: (targetPath) => ipcRenderer.invoke('pdf:preview', targetPath),
   print: (targetPath) => ipcRenderer.invoke('pdf:print', targetPath),
   showInFolder: (targetPath) => ipcRenderer.invoke('app:show-in-folder', targetPath),
