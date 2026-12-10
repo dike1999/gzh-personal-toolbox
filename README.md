@@ -1,7 +1,7 @@
 # GZH · 个人工具箱
 
-[![release](https://img.shields.io/github/v/release/dike1999/pdf-printer)](https://github.com/dike1999/pdf-printer/releases)
-[![license](https://img.shields.io/github/license/dike1999/pdf-printer)](LICENSE)
+[![release](https://img.shields.io/github/v/release/dike1999/gzh-personal-toolbox)](https://github.com/dike1999/gzh-personal-toolbox/releases)
+[![license](https://img.shields.io/github/license/dike1999/gzh-personal-toolbox)](LICENSE)
 
 基于 Electron 的个人桌面工具箱：左侧工具轨切换不同小工具，右侧是当前工具的工作区。每个工具独立演进，持续扩展。
 
@@ -55,7 +55,7 @@
 
 ## 下载
 
-最新版本：[Releases](https://github.com/dike1999/pdf-printer/releases)
+最新版本：[Releases](https://github.com/dike1999/gzh-personal-toolbox/releases)
 
 | 平台 | 产物 |
 | --- | --- |
@@ -72,8 +72,8 @@
 环境要求：Node.js 22+、npm（本项目强制 npm，禁止 yarn / pnpm）。
 
 ```bash
-git clone https://github.com/dike1999/pdf-printer.git
-cd pdf-printer
+git clone https://github.com/dike1999/gzh-personal-toolbox.git
+cd gzh-personal-toolbox
 npm install
 npm run dev
 ```

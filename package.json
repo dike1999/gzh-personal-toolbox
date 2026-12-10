@@ -15,11 +15,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dike1999/pdf-printer.git"
+    "url": "git+https://github.com/dike1999/gzh-personal-toolbox.git"
   },
-  "homepage": "https://github.com/dike1999/pdf-printer",
+  "homepage": "https://github.com/dike1999/gzh-personal-toolbox",
   "bugs": {
-    "url": "https://github.com/dike1999/pdf-printer/issues"
+    "url": "https://github.com/dike1999/gzh-personal-toolbox/issues"
   },
   "type": "module",
   "packageManager": "npm@11.19.1",
