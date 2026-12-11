@@ -71,6 +71,8 @@
 
 环境要求：Node.js 22+、npm（本项目强制 npm，禁止 yarn / pnpm）。
 
+模块目录、状态、样式与 IPC 约定见 [工具箱-模块开发规范.md](docs/工具箱-模块开发规范.md)。
+
 ```bash
 git clone https://github.com/dike1999/gzh-personal-toolbox.git
 cd gzh-personal-toolbox
@@ -132,20 +134,30 @@ git push origin v1.0.2
 
 ```
 electron/
-  main.ts                窗口、单实例、IPC、Chromium 预览窗口、pdfview:// 协议
-  preload.ts             contextBridge 白名单 API
-  pdf/processor.ts       水印检测、清理、原子写出与残留校验
+  main.ts                 窗口、单实例、IPC、pdfview:// 协议
+  preload.ts              contextBridge 白名单 API
+  pdf/processor.ts         虚拟打印：水印检测、签名清理、签章拍平
+  pdf/watermark.ts         自动打水印：可编辑标注 / 固化图片、页码范围
 src/
-  App.tsx                工具箱外壳、工具切换、虚拟打印面板与检测报告
-  shared/types.ts        主进程与渲染端共享类型
+  App.tsx                 工具箱外壳、工具顺序、主题、页面装配
+  components/             工具轨、通用图标等外壳组件
+  pages/
+    virtualPrint/         虚拟打印：页面、预览、台账、历史通知
+      components/         RunReport / HistoryPanel / NotificationBar
+    autoRename/           规则重命名
+      components/         模板栏、规则编辑、预览表、智能识别占位
+    autoWatermark/        自动打水印
+      components/         单页 PDF 预览、参数表单、参数滑杆
+  App.css / tokens.css    全局设计 token、外壳与通用状态
+  shared/                 工具注册表与进程间类型
 scripts/
-  ensure-npm.mjs         安装前校验包管理器
-  verify-processor.mjs   无需 UI 的处理器回归脚本
+  build-icons.sh          从源图生成 png/icns/ico
+  make-icon.swift         Apple 图标网格裁剪与圆角处理
 ```
 
 ## 依赖
 
-`React` + `react-dom` + `pdf-lib`。预览与打印使用 Electron 自带的 Chromium PDF 查看器，不依赖 `pdfjs-dist`。
+`React` + `react-dom` + `pdf-lib` + `pdfjs-dist`。虚拟打印预览使用 Chromium 查看器，自动打水印的单页预览使用 PDF.js 渲染。
 
 ## 包管理约定
 

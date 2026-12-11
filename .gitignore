@@ -29,6 +29,7 @@ tests
 
 build/icon.iconset
 build/icon-source.png
+repo/
 
 AGENTS.md
 CLAUDE.md
