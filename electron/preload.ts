@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  DocRenameApi,
   PdfApi,
   PdfBatchProgress,
   RenamePair,
@@ -36,3 +37,20 @@ const pdfApi: PdfApi = {
 }
 
 contextBridge.exposeInMainWorld('pdfApi', pdfApi)
+
+const docRenameApi: DocRenameApi = {
+  pickFolder: () => ipcRenderer.invoke('doc-rename:pick-folder'),
+  readFile: (targetPath) => ipcRenderer.invoke('doc-rename:read-file', targetPath),
+  rename: (targets) => ipcRenderer.invoke('doc-rename:rename', targets),
+  renameFolders: (folderPaths) =>
+    ipcRenderer.invoke('doc-rename:rename-folders', folderPaths),
+  exportReport: (folderPath, rows) =>
+    ipcRenderer.invoke('doc-rename:export-report', folderPath, rows),
+  fetchPage: (url, targetText) =>
+    ipcRenderer.invoke('doc-rename:fetch-page', url, targetText),
+  abortFetch: () => ipcRenderer.invoke('doc-rename:abort-fetch'),
+  showInFolder: (targetPath) =>
+    ipcRenderer.invoke('doc-rename:show-in-folder', targetPath),
+}
+
+contextBridge.exposeInMainWorld('docRenameApi', docRenameApi)

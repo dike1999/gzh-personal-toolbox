@@ -1,0 +1,58 @@
+.doc-log-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-top: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper);
+}
+
+.doc-log-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px var(--space-lg);
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+
+.doc-log-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-outlier);
+}
+
+.doc-log-error {
+  color: var(--color-error);
+}
+
+.doc-log-link {
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.doc-log-area {
+  max-height: 132px;
+  min-height: 84px;
+  overflow-y: auto;
+  padding: 6px var(--space-lg) 10px;
+  font-family: var(--font-outlier);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+  background: var(--color-paper-2);
+}
+
+.doc-log-line {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.doc-log-empty {
+  color: var(--color-muted);
+}

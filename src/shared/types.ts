@@ -206,3 +206,89 @@ export interface PdfApi {
   showInFolder: (targetPath: string) => Promise<void>
   openPath: (targetPath: string) => Promise<void>
 }
+
+export type DocRenameDocType =
+  | '受理通知书'
+  | '缴费通知书'
+  | '受理补正通知书'
+  | '审评补正通知书'
+  | '变更批件'
+  | '注册证'
+  | '预审查意见记录表'
+  | '技术要求变更对比表'
+  | '技术要求'
+  | '未知'
+  | '冲突'
+
+export interface DocRenameFileInfo {
+  path: string
+  name: string
+  size: number
+  relativePath?: string
+}
+
+export interface DocRenamePickResult {
+  canceled: boolean
+  folderPath: string
+  files: DocRenameFileInfo[]
+}
+
+export interface DocRenameResult {
+  originalFilename: string
+  docType: DocRenameDocType
+  idValue: string
+  nameValue: string
+  dateValue: string
+  newFilename: string
+  success: boolean
+  failureReason: string
+  errorCategory: string
+  qrCheckResult: string
+  qrCheckReason: string
+  processedAt: string
+}
+
+export interface DocRenameRenameItem {
+  from: string
+  to: string
+  ok: boolean
+  finalName?: string
+  message?: string
+}
+
+export interface DocRenameRenameResult {
+  total: number
+  renamed: number
+  failed: number
+  items: DocRenameRenameItem[]
+  folderRenamed?: string
+}
+
+export interface DocRenamePageCheck {
+  pageLoaded: boolean
+  httpStatus: number | ''
+  finalUrl: string
+  containsTarget: boolean
+  matchedSnippet: string
+  error: string
+}
+
+export interface DocRenameReportResponse {
+  ok: boolean
+  path?: string
+  message?: string
+}
+
+export interface DocRenameApi {
+  pickFolder: () => Promise<DocRenamePickResult>
+  readFile: (targetPath: string) => Promise<Uint8Array | null>
+  rename: (targets: Array<{ from: string; toName: string }>) => Promise<DocRenameRenameResult>
+  renameFolders: (folderPaths: string[]) => Promise<Array<{ from: string; to: string }>>
+  exportReport: (
+    folderPath: string,
+    rows: DocRenameResult[],
+  ) => Promise<DocRenameReportResponse>
+  fetchPage: (url: string, targetText: string) => Promise<DocRenamePageCheck>
+  abortFetch: () => Promise<void>
+  showInFolder: (targetPath: string) => Promise<void>
+}

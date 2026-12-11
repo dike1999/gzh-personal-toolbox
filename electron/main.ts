@@ -17,6 +17,7 @@ import type {
   WatermarkResponse,
 } from '../src/shared/types'
 import { runWatermarkBatch } from './pdf/watermark'
+import { registerDocRenameIpc } from './docRename'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -24,6 +25,8 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
   },
 ])
+
+registerDocRenameIpc()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 

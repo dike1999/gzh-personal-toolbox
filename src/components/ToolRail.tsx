@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import './ToolRail.css'
 import {
+  DocumentRenameIcon,
   LockIcon,
   PanelIcon,
   PencilIcon,
@@ -16,6 +17,7 @@ import type { ThemeName, ToolDefinition, ToolId } from '../shared/tools'
 import { THEMES } from '../shared/tools'
 
 const TOOL_ICONS: Record<ToolId, () => ReactElement> = {
+  'doc-rename': DocumentRenameIcon,
   'virtual-print': PrintIcon,
   'watermark-print': WatermarkIcon,
   ciphertext: LockIcon,
@@ -23,7 +25,7 @@ const TOOL_ICONS: Record<ToolId, () => ReactElement> = {
   'auto-watermark': StampIcon,
 }
 
-const AVAILABLE_TOOLS: ToolId[] = ['virtual-print', 'auto-rename', 'auto-watermark']
+const AVAILABLE_TOOLS: ToolId[] = ['doc-rename', 'virtual-print', 'auto-rename', 'auto-watermark']
 
 interface ToolRailProps {
   tools: ToolDefinition[]

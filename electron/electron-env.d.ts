@@ -24,4 +24,5 @@ declare namespace NodeJS {
 // Used in Renderer process, expose in `preload.ts`
 interface Window {
   pdfApi: import('../src/shared/types').PdfApi
+  docRenameApi: import('../src/shared/types').DocRenameApi
 }

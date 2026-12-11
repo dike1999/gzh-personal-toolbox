@@ -10,6 +10,7 @@ import NotificationBar from './pages/virtualPrint/components/NotificationBar'
 import { useVirtualPrint } from './pages/virtualPrint/useVirtualPrint'
 import AutoRenamePage from './pages/autoRename/AutoRenamePage'
 import AutoWatermarkPage from './pages/autoWatermark/AutoWatermarkPage'
+import DocRenamePage from './pages/docRename/DocRenamePage'
 
 function App() {
   const [activeToolId, setActiveToolId] = useState<ToolId>('virtual-print')
@@ -18,7 +19,8 @@ function App() {
       const raw = localStorage.getItem('toolbox.toolOrder')
       const saved = raw ? (JSON.parse(raw) as ToolId[]) : []
       const known = TOOLS.map((tool) => tool.id)
-      const ordered = saved.filter((id, index) => known.includes(id) && saved.indexOf(id) === index)
+      const valid = saved.filter((id, index) => known.includes(id) && saved.indexOf(id) === index)
+      const ordered: ToolId[] = valid.includes('doc-rename') ? valid : ['doc-rename', ...valid]
       return [...ordered, ...known.filter((id) => !ordered.includes(id))]
     } catch {
       return TOOLS.map((tool) => tool.id)
@@ -91,7 +93,9 @@ function App() {
       />
 
       <main className="workspace">
-        {activeTool.id === 'auto-rename' ? (
+        {activeTool.id === 'doc-rename' ? (
+          <DocRenamePage />
+        ) : activeTool.id === 'auto-rename' ? (
           <AutoRenamePage />
         ) : activeTool.id === 'auto-watermark' ? (
           <AutoWatermarkPage />

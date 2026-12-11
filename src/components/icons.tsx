@@ -119,6 +119,25 @@ export function PrintIcon() {
   )
 }
 
+export function DocumentRenameIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 3.5h8.5L18 7v13.5H6z" />
+      <path d="M8.8 9.5h6.4M8.8 12.5h6.4M8.8 15.5h4.2" />
+    </svg>
+  )
+}
+
 export function WatermarkIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
