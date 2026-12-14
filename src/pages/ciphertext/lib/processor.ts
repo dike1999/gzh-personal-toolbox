@@ -542,10 +542,19 @@ async function processPage(
   const verticalLines = isScanned
     ? scannedVerticalLines
     : await detectVerticalLines(page, standardHeader.y0)
-  const standardColumn = columnBounds(standardHeader, verticalLines, {
+  let standardColumn = columnBounds(standardHeader, verticalLines, {
     left: standardHeader.x0 - 8,
     right: resultHeader ? resultHeader.x0 - 2 : standardHeader.x1 + 20,
   })
+  const headerWidth = Math.max(24, standardHeader.x1 - standardHeader.x0)
+  if (standardColumn && standardColumn.x1 - standardColumn.x0 > headerWidth * 4) {
+    standardColumn = {
+      x0: standardHeader.x0 - 12,
+      x1: resultHeader ? resultHeader.x0 - 8 : standardHeader.x1 + 24,
+      y0: standardHeader.y0,
+      y1: standardHeader.y1,
+    }
+  }
   if (!standardColumn) {
     return {
       result: emptyResult(page.pageNumber, '未识别到标准要求列边界'),
@@ -583,10 +592,18 @@ async function processPage(
   let resultNumbers = 0
   if (options.resultNumbers) {
     if (resultHeader) {
-      const resultColumn = columnBounds(resultHeader, verticalLines, {
+      let resultColumn = columnBounds(resultHeader, verticalLines, {
         left: resultHeader.x0 - 8,
         right: pageWidth - 20,
       })
+      if (resultColumn && resultColumn.x1 - resultColumn.x0 > headerWidth * 4) {
+        resultColumn = {
+          x0: standardColumn.x1 + 6,
+          x1: pageWidth - 30,
+          y0: resultHeader.y0,
+          y1: resultHeader.y1,
+        }
+      }
       if (resultColumn) {
         if (isScanned) {
           const columnWidth = resultColumn.x1 - resultColumn.x0
