@@ -54,7 +54,8 @@ function createWindow() {
     height: 820,
     minWidth: 900,
     minHeight: 640,
-    backgroundColor: '#e8eaed',
+    show: false,
+    backgroundColor: '#f6f7f9',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -67,6 +68,10 @@ function createWindow() {
 
   win.on('closed', () => {
     win = null
+  })
+
+  win.once('ready-to-show', () => {
+    win?.show()
   })
 
   if (VITE_DEV_SERVER_URL) {
