@@ -437,6 +437,7 @@ async function processPage(
   boxes: Box[]
   keepBoxes: Box[]
   update?: CiphertextAssemblePage
+  mode?: 'column' | 'ratio'
 }> {
   const content = await page.getTextContent()
   if (options.keepPages?.includes(page.pageNumber)) {
@@ -534,6 +535,7 @@ async function processPage(
       boxes: plan.boxes,
       keepBoxes: plan.keepBoxes,
       update,
+      mode: 'ratio',
     }
   }
   const resultHeader = findHeader(textLines, RESULT_KEYWORDS)
@@ -655,6 +657,7 @@ async function processPage(
     boxes,
     keepBoxes: [],
     update,
+    mode: 'column',
   }
 }
 
@@ -692,16 +695,39 @@ export async function previewPdf(
   data: Uint8Array,
   options: CiphertextOptions,
   maxPages = 4,
-): Promise<Array<{ page: number; dataUrl: string }>> {
+): Promise<{
+  previews: Array<{ page: number; dataUrl: string }>
+  pages: CiphertextPageResult[]
+  scanned: boolean
+}> {
   const pdf = await pdfjsLib.getDocument({ data }).promise
   const previews: Array<{ page: number; dataUrl: string }> = []
+  const pages: CiphertextPageResult[] = []
+  let anyScanned = false
   const start = Math.max(1, options.pageRange?.start ?? 1)
   const end = Math.min(pdf.numPages, options.pageRange?.end ?? pdf.numPages)
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
     if (previews.length >= maxPages) break
     if (pageNumber < start || pageNumber > end) continue
     const page = await pdf.getPage(pageNumber)
-    const { boxes, keepBoxes } = await processPage(page, options, true)
+    const content = await page.getTextContent()
+    const pageScanned =
+      cleanText(
+        content.items.map((item) => ('str' in item ? item.str : '')).join(''),
+      ).length < 20
+    const processed = await processPage(page, options, true)
+    const { boxes, keepBoxes } = processed
+    const mode = processed.mode ?? 'skip'
+    if (pageScanned && mode !== 'skip') anyScanned = true
+    pages.push({
+      page: pageNumber,
+      kind: pageScanned ? 'scanned' : 'text',
+      homepage: false,
+      standardColumn: mode === 'column',
+      resultNumbers: 0,
+      modified: mode !== 'skip',
+      note: mode === 'skip' ? '无遮盖计划' : '已生成遮盖计划',
+    })
     if (!boxes.length) continue
     const scale = 1.2
     const base = await renderPage(page, scale * 72)
@@ -732,5 +758,5 @@ export async function previewPdf(
     previews.push({ page: pageNumber, dataUrl: canvas.toDataURL('image/jpeg', 0.82) })
   }
   await pdf.destroy()
-  return previews
+  return { previews, pages, scanned: anyScanned }
 }

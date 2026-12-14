@@ -2,6 +2,7 @@ import './CiphertextPage.css'
 import CiphertextToolbar from './components/CiphertextToolbar'
 import CiphertextFileTable from './components/CiphertextFileTable'
 import CiphertextPreview from './components/CiphertextPreview'
+import CiphertextPlanPanel from './components/CiphertextPlanPanel'
 import { useCiphertext } from './useCiphertext'
 
 export default function CiphertextPage() {
@@ -10,6 +11,7 @@ export default function CiphertextPage() {
   return (
     <div className="cipher-page">
       <CiphertextToolbar model={model} />
+      <CiphertextPlanPanel model={model} />
       <CiphertextPreview
         items={model.previews}
         overrides={model.overrides}

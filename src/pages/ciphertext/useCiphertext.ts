@@ -21,6 +21,7 @@ export interface CiphertextModel {
   startPage: number
   endPage: number
   overrides: Record<string, boolean>
+  analyses: Record<string, { kind: 'text' | 'ocr'; standard: boolean }>
   running: boolean
   progress: string
   previews: CiphertextPreview[]
@@ -60,6 +61,9 @@ export function useCiphertext(): CiphertextModel {
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState('')
   const [previews, setPreviews] = useState<CiphertextPreview[]>([])
+  const [analyses, setAnalyses] = useState<
+    Record<string, { kind: 'text' | 'ocr'; standard: boolean }>
+  >({})
   const cancelRef = useRef(false)
 
   const pageRange =
@@ -172,7 +176,7 @@ export function useCiphertext(): CiphertextModel {
     try {
       for (const file of files) {
         const data = await window.ciphertextApi.readFile(file.path)
-        const pages = await previewPdf(
+        const result = await previewPdf(
           data,
           {
             standardColumn,
@@ -184,8 +188,17 @@ export function useCiphertext(): CiphertextModel {
           },
           6,
         )
-        next.push({ filePath: file.path, pages })
-        if (pages.length && startPage === 0) setStartPage(pages[0].page)
+        next.push({ filePath: file.path, pages: result.previews })
+        setAnalyses((current) => ({
+          ...current,
+          [file.path]: {
+            kind: result.scanned ? 'ocr' : 'text',
+            standard: result.pages.some((item) => item.standardColumn),
+          },
+        }))
+        if (result.previews.length && startPage === 0) {
+          setStartPage(result.previews[0].page)
+        }
       }
       setPreviews(next)
     } finally {
@@ -220,6 +233,7 @@ export function useCiphertext(): CiphertextModel {
     startPage,
     endPage,
     overrides,
+    analyses,
     running,
     progress,
     previews,

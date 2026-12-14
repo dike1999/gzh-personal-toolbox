@@ -1,0 +1,66 @@
+.cipher-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+}
+
+.cipher-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cipher-plan-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.cipher-plan-badges {
+  display: flex;
+  gap: 6px;
+}
+
+.cipher-plan-badges span {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 10.5px;
+}
+
+.cipher-plan-recommend {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-ink-2);
+}
+
+.cipher-plan-grid {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.cipher-plan-grid select,
+.cipher-plan-grid input {
+  height: 28px;
+  padding: 0 8px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-size: 12px;
+}
+
+.cipher-plan-grid input[type='number'] {
+  width: 70px;
+}
+
+.cipher-plan-grid input:not([type='number']):not([type='checkbox']) {
+  width: 110px;
+}
