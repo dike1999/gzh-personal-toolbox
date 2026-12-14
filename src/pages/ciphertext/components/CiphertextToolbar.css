@@ -60,6 +60,25 @@
   color: var(--color-ink-2);
 }
 
+.cipher-check select,
+.cipher-check input {
+  height: 28px;
+  padding: 0 8px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-size: 12px;
+}
+
+.cipher-check input {
+  width: 110px;
+}
+
+.cipher-check input[type='number'] {
+  width: 70px;
+}
+
 .cipher-progress {
   font-size: 12px;
   color: var(--color-accent);

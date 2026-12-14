@@ -588,6 +588,16 @@ export interface CiphertextAssembleResult {
   pageCount: number
 }
 
+export interface CiphertextPreviewPage {
+  page: number
+  dataUrl: string
+}
+
+export interface CiphertextPreview {
+  filePath: string
+  pages: CiphertextPreviewPage[]
+}
+
 export interface CiphertextApi {
   pickFiles: () => Promise<LocalPathPickResult[]>
   pickFolder: () => Promise<LocalPathPickResult>
@@ -597,6 +607,7 @@ export interface CiphertextApi {
   assemble: (
     sourcePath: string,
     pages: CiphertextAssemblePage[],
+    outputSuffix: string,
   ) => Promise<CiphertextAssembleResult>
   showInFolder: (targetPath: string) => Promise<void>
 }

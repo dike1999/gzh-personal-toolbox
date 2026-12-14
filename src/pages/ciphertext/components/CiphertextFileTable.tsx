@@ -11,6 +11,7 @@ const STATUS_TEXT: Record<CiphertextFileItem['status'], string> = {
 interface FileTableProps {
   files: CiphertextFileItem[]
   showInFolder: (path: string) => Promise<void>
+  onRework: (path: string) => void
 }
 
 export default function CiphertextFileTable({ model }: { model: FileTableProps }) {
@@ -44,6 +45,17 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
                   }}
                 >
                   打开输出位置
+                </button>
+              )}
+              {file.status === 'done' && (
+                <button
+                  className="cipher-link"
+                  onClick={(event) => {
+                    event.preventDefault()
+                    model.onRework(file.path)
+                  }}
+                >
+                  重新处理
                 </button>
               )}
             </summary>

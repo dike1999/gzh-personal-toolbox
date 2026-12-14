@@ -17,8 +17,8 @@ const ciphertextApi: CiphertextApi = {
   listPdfs: (folderPath) => ipcRenderer.invoke('ciphertext:list-pdfs', folderPath),
   readFile: (filePath) => ipcRenderer.invoke('ciphertext:read-file', filePath),
   readOcrAsset: (name) => ipcRenderer.invoke('ciphertext:read-ocr-asset', name),
-  assemble: (sourcePath, pages) =>
-    ipcRenderer.invoke('ciphertext:assemble', sourcePath, pages),
+  assemble: (sourcePath, pages, outputSuffix) =>
+    ipcRenderer.invoke('ciphertext:assemble', sourcePath, pages, outputSuffix),
   showInFolder: (targetPath) => ipcRenderer.invoke('ciphertext:show-in-folder', targetPath),
 }
 

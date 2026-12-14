@@ -44,6 +44,52 @@ export default function CiphertextToolbar({ model }: { model: CiphertextModel })
           />
           扫描页启用 OCR
         </label>
+        <label className="cipher-check">
+          遮盖比例
+          <select
+            value={String(model.ratio)}
+            onChange={(event) => model.setRatio(Number(event.target.value))}
+            disabled={model.running}
+          >
+            <option value={String(1 / 3)}>三分之一</option>
+            <option value="0.5">二分之一</option>
+            <option value={String(2 / 3)}>三分之二</option>
+          </select>
+        </label>
+        <label className="cipher-check">
+          输出后缀
+          <input
+            value={model.outputSuffix}
+            onChange={(event) => model.setOutputSuffix(event.target.value)}
+            disabled={model.running}
+            placeholder="-遮盖版"
+          />
+        </label>
+        <label className="cipher-check">
+          起始页
+          <input
+            type="number"
+            min="0"
+            value={model.startPage || ''}
+            onChange={(event) => model.setStartPage(Number(event.target.value))}
+            disabled={model.running}
+            placeholder="自动"
+          />
+        </label>
+        <label className="cipher-check">
+          结束页
+          <input
+            type="number"
+            min="0"
+            value={model.endPage || ''}
+            onChange={(event) => model.setEndPage(Number(event.target.value))}
+            disabled={model.running}
+            placeholder="自动"
+          />
+        </label>
+        <button className="cipher-btn" onClick={model.preview} disabled={model.running || !model.files.length}>
+          预览遮盖
+        </button>
         <button
           className="cipher-btn cipher-btn-primary"
           onClick={model.run}
@@ -51,6 +97,11 @@ export default function CiphertextToolbar({ model }: { model: CiphertextModel })
         >
           {model.running ? '处理中…' : '开始处理'}
         </button>
+        {model.running && (
+          <button className="cipher-btn" onClick={model.cancel}>
+            取消
+          </button>
+        )}
       </div>
       {model.progress && <div className="cipher-progress">{model.progress}</div>}
     </header>

@@ -40,18 +40,19 @@ async function pickFolder(sender: Electron.WebContents): Promise<LocalPathPickRe
   return { canceled: result.canceled || !result.filePaths[0], path: result.filePaths[0] ?? '' }
 }
 
-async function uniqueOutputPath(sourcePath: string): Promise<string> {
+async function uniqueOutputPath(sourcePath: string, suffix: string): Promise<string> {
   const dir = path.dirname(sourcePath)
   const ext = path.extname(sourcePath)
   const base = path.basename(sourcePath, ext)
-  let candidate = path.join(dir, `${base}_密文${ext}`)
+  const safeSuffix = suffix.replace(/[\\/:*?"<>|]/g, '').trim() || '-遮盖版'
+  let candidate = path.join(dir, `${base}${safeSuffix}${ext}`)
   for (let index = 1; index < 1000; index += 1) {
     try {
       await fs.access(candidate)
     } catch {
       return candidate
     }
-    candidate = path.join(dir, `${base}_密文_${index}${ext}`)
+    candidate = path.join(dir, `${base}${safeSuffix}_${index}${ext}`)
   }
   return candidate
 }
@@ -66,7 +67,8 @@ async function listPdfFiles(folder: string): Promise<string[]> {
       else if (
         entry.isFile() &&
         entry.name.toLowerCase().endsWith('.pdf') &&
-        !entry.name.includes('_密文')
+        !entry.name.includes('_密文') &&
+        !entry.name.includes('遮盖版')
       ) {
         result.push(fullPath)
       }
@@ -79,6 +81,7 @@ async function listPdfFiles(folder: string): Promise<string[]> {
 export async function assembleCiphertextPdf(
   sourcePath: string,
   pages: CiphertextAssemblePage[],
+  outputSuffix: string,
 ): Promise<CiphertextAssembleResult> {
   const sourceBytes = await fs.readFile(sourcePath)
   const sourceDoc = await PDFDocument.load(sourceBytes, { updateMetadata: false })
@@ -112,7 +115,7 @@ export async function assembleCiphertextPdf(
     })
   }
 
-  const outputPath = await uniqueOutputPath(sourcePath)
+  const outputPath = await uniqueOutputPath(sourcePath, outputSuffix)
   const bytes = await outputDoc.save()
   await fs.writeFile(outputPath, bytes)
   return { outputPath, pageCount }
@@ -145,7 +148,7 @@ export function registerCiphertextIpc(): void {
   })
   ipcMain.handle(
     'ciphertext:assemble',
-    async (_event, sourcePath: unknown, pages: unknown) => {
+    async (_event, sourcePath: unknown, pages: unknown, outputSuffix: unknown) => {
       if (typeof sourcePath !== 'string' || !sourcePath) {
         throw new Error('源文件路径不合法')
       }
@@ -153,6 +156,7 @@ export function registerCiphertextIpc(): void {
       return assembleCiphertextPdf(
         sourcePath,
         pages as CiphertextAssemblePage[],
+        typeof outputSuffix === 'string' ? outputSuffix : '-遮盖版',
       )
     },
   )
