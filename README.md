@@ -65,11 +65,8 @@
 | --- | --- |
 | Windows x64 | `GZH 个人工具箱-<version>-win-x64-Setup.exe`（安装版） |
 | Windows x64 | `GZH 个人工具箱-<version>-win-x64.zip`（免安装） |
-| macOS Apple Silicon | `GZH 个人工具箱-<version>-mac-arm64.dmg` |
-| macOS Intel | `GZH 个人工具箱-<version>-mac-x64.dmg` |
-| macOS | 对应 `.zip` 免安装版 |
 
-安装包未签名：macOS 首次打开需右键「打开」，Windows 会触发 SmartScreen，选择「更多信息 → 仍要运行」。
+安装包未签名：Windows 会触发 SmartScreen，选择「更多信息 → 仍要运行」。
 
 ## 本地开发
 
@@ -95,9 +92,7 @@ npm run dev
 | `npx tsc --noEmit` | TypeScript 类型检查 |
 | `node scripts/verify-processor.mjs` | 处理器回归：注释 / OCG / 普通 PDF（需要 Node 24 直接运行 TS） |
 | `npm run build:app` | 构建 `dist/` 与 `dist-electron/`，不打包安装包 |
-| `npm run dist:mac` | 打包 macOS dmg + zip（arm64、x64） |
 | `npm run dist:win` | 打包 Windows NSIS + zip（x64） |
-| `npm run dist:all` | 同时打包 macOS 与 Windows |
 
 ## 更换应用图标
 
@@ -121,9 +116,8 @@ scripts/build-icons.sh /path/to/icon.png
 
 推送到 `v*` 标签会触发 [.github/workflows/release.yml](.github/workflows/release.yml)：
 
-1. `macos-15-intel` 构建 macOS arm64/x64 的 dmg 与 zip
-2. `windows-latest` 构建 Windows x64 的 NSIS 与 zip
-3. 自动创建 GitHub Release 并上传上述产物
+1. `windows-latest` 构建 Windows x64 的 NSIS 与 zip
+2. 自动创建 GitHub Release 并上传上述产物
 
 ```bash
 npm version 1.0.2 --no-git-tag-version

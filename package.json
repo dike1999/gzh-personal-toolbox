@@ -28,9 +28,8 @@
     "dev": "vite",
     "build": "tsc && vite build && electron-builder",
     "build:app": "tsc && vite build",
-    "dist:mac": "npm run build:app && electron-builder --mac",
     "dist:win": "npm run build:app && electron-builder --win",
-    "dist:all": "npm run build:app && electron-builder --mac --win",
+    "dist:all": "npm run build:app && electron-builder --win",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview"
   },
