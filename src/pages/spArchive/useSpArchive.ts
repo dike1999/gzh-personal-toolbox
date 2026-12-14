@@ -20,6 +20,8 @@ export interface SpArchiveModel {
   loading: boolean
   error: string
   logs: string[]
+  stage: string
+  stageError: boolean
   pickConfig: () => Promise<void>
   autoFindSummary: () => Promise<void>
   pickExcel: () => Promise<void>
@@ -47,8 +49,11 @@ export function useSpArchive(): SpArchiveModel {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [logs, setLogs] = useState<string[]>([])
+  const [stage, setStage] = useState('')
+  const [stageError, setStageError] = useState(false)
 
   useEffect(() => window.spArchiveApi.onLog((line) => setLogs((prev) => [...prev, line])), [])
+  useEffect(() => window.spArchiveApi.onStage((next) => setStage(next)), [])
   useEffect(() => {
     window.spArchiveApi
       .loadConfig('')
@@ -123,6 +128,8 @@ export function useSpArchive(): SpArchiveModel {
   async function run() {
     if (running || !excelPath || !archiveBase || !configPath) return
     setRunning(true)
+    setStage('read')
+    setStageError(false)
     setError('')
     setLogs([])
     try {
@@ -138,6 +145,7 @@ export function useSpArchive(): SpArchiveModel {
         }),
       )
     } catch (runError) {
+      setStageError(true)
       setError((runError as Error).message)
     } finally {
       setRunning(false)
@@ -165,6 +173,8 @@ export function useSpArchive(): SpArchiveModel {
     loading,
     error,
     logs,
+    stage,
+    stageError,
     pickConfig,
     autoFindSummary,
     pickExcel,

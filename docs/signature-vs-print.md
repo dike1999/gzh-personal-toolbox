@@ -77,6 +77,8 @@ Chrome 的打印 → 另存为 PDF 走 PDFium / Skia 打印管线，逐页重新
 - 删除 `AcroForm.SigFlags`
 - 删除 `Fields` 中的 `/FT /Sig` 字段
 - 将页面 `/Annots` 中的签名 Widget 降级为普通 `/Stamp` 注释，保留 `/AP` 外观（红章与审批部门文字都在这里），避免把印章一起删掉
+- 不把 `/AP` 外观流直接 `Do` 进页面内容：签章厂商的 Appearance 常包含嵌套 Form XObject、文本与 SMask 混排，Acrobat 会因此报「本页面上存在错误」；保留为注释外观时渲染路径与原文件一致
+- 对降级后的注释规范化 `/Rect`（部分签章写入 `y0 > y1` 的反向矩形），避免注释上下翻转
 - 删除 Catalog 的 `/Perms`（认证签名权限）
 - 保留 `/Stamp` 注释、原文字、字体与元数据
 

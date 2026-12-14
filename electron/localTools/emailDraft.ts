@@ -717,7 +717,9 @@ async function downloadTrackingTable(
 export async function runEmailDraft(
   options: EmailDraftOptions,
   log: (message: string) => void = () => undefined,
+  onStage: (stage: string) => void = () => undefined,
 ): Promise<EmailDraftRunResult> {
+  onStage('download')
   const config = loadToolConfig()
   const ra = requireRaProcessSettings()
   const profile = config.profile
@@ -735,6 +737,7 @@ export async function runEmailDraft(
   const todayFolder = options.todayFolder || profile.todayFileFolder
   const outputDir = options.outputDir || profile.todayFileFolder
 
+  onStage('read')
   const tracking = await loadTrackingTable(trackingPath, ra)
   const ouLookup = await loadLookupTable(
     lookupPath,
@@ -749,6 +752,7 @@ export async function runEmailDraft(
     ra.columns.lookup.raValues,
   )
 
+  onStage('scan')
   const files = await scanTodayFiles(todayFolder, options.recursive)
   if (!files.length) {
     throw new Error('未找到修改日期为今天的 PDF / DOCX 文件')
@@ -756,6 +760,7 @@ export async function runEmailDraft(
   const mtimes = new Map<string, Date>()
   for (const file of files) mtimes.set(file, (await fs.stat(file)).mtime)
 
+  onStage('match')
   const records = buildRecords(files, mtimes, tracking, ra)
   fillContacts(records, ouLookup, raLookup)
   const jobs = buildJobs(records, profile, ra)
@@ -779,6 +784,7 @@ export async function runEmailDraft(
   }
 
   if (options.createOutlookDrafts !== false) {
+    onStage('draft')
     const candidates = jobs.filter((job) => {
       const missing = job.attachments.filter((item) => !existsSync(item))
       if (missing.length) {
@@ -806,6 +812,7 @@ export async function runEmailDraft(
   }
 
   if (options.exportEmlBackup) {
+    onStage('draft')
     for (const job of jobs) {
       if (!job.attachments.every((item) => existsSync(item))) continue
       const emlPath = path.join(
@@ -831,6 +838,7 @@ export async function runEmailDraft(
     record.attachmentCount = String(job.attachments.length)
   }
 
+  onStage('writeback')
   const today = new Date()
   const pad = (value: number) => String(value).padStart(2, '0')
   const stamp = `${today.getFullYear()}${pad(today.getMonth() + 1)}${pad(today.getDate())}`
@@ -863,6 +871,7 @@ export async function runEmailDraft(
   }
   await workbook.xlsx.writeFile(outputPath)
 
+  onStage('done')
   return {
     records,
     jobs,

@@ -1,0 +1,98 @@
+.run-timeline {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  padding: 7px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.run-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding-right: 28px;
+  color: var(--color-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.run-stage:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  right: 1px;
+  top: 50%;
+  height: var(--rule-hair);
+  background: var(--color-rule);
+}
+
+.run-stage-dot {
+  position: relative;
+  z-index: 1;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: 50%;
+  background: var(--color-paper-2);
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+.run-stage-label {
+  position: relative;
+  z-index: 1;
+  padding-right: 2px;
+  background: var(--color-paper);
+}
+
+.run-stage.is-done {
+  color: var(--color-ink-2);
+}
+
+.run-stage.is-done .run-stage-dot {
+  border-color: var(--color-ok);
+  background: var(--color-ok);
+}
+
+.run-stage.is-done:not(:last-child)::after {
+  background: color-mix(in oklab, var(--color-ok) 42%, var(--color-rule));
+}
+
+.run-stage.is-active {
+  color: var(--color-ink);
+}
+
+.run-stage.is-active .run-stage-dot {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 16%, transparent);
+  animation: run-dot-pulse 1.8s var(--ease-in-out) infinite;
+}
+
+.run-stage.is-error .run-stage-dot {
+  border-color: var(--color-bad);
+  background: var(--color-bad);
+}
+
+@keyframes run-dot-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-accent) 12%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in oklab, var(--color-accent) 18%, transparent);
+  }
+}
+
+@media (max-width: 760px) {
+  .run-stage {
+    padding-right: 18px;
+  }
+}

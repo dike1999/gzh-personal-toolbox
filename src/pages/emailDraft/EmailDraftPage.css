@@ -15,6 +15,12 @@
   border-top: var(--rule-hair) solid var(--color-rule);
 }
 
+.ed-run-stage {
+  flex: none;
+  padding: 0 var(--space-lg);
+  border-bottom: var(--rule-hair) solid var(--color-rule-2);
+}
+
 .ed-log {
   flex: none;
   max-height: 150px;

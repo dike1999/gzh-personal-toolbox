@@ -358,6 +358,7 @@ export interface SpArchiveApi {
   run: (options: SpArchiveOptions) => Promise<SpArchiveRunResult>
   showInFolder: (targetPath: string) => Promise<void>
   onLog: (handler: (line: string) => void) => () => void
+  onStage: (handler: (stage: string) => void) => () => void
 }
 
 export interface EmailDraftOptions {
@@ -433,6 +434,7 @@ export interface EmailDraftApi {
   run: (options: EmailDraftOptions) => Promise<EmailDraftRunResult>
   showInFolder: (targetPath: string) => Promise<void>
   onLog: (handler: (line: string) => void) => () => void
+  onStage: (handler: (stage: string) => void) => () => void
 }
 
 export interface ToolUserProfile {

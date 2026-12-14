@@ -378,6 +378,7 @@ async function uploadProjects(
   profile: ReturnType<typeof loadToolConfig>['profile'],
   targetUrl: string,
   log: LogFn,
+  onStage?: (stage: string) => void,
 ): Promise<Map<number, string>> {
   const status = new Map<number, string>()
   const projectMap = new Map<string, string[]>()
@@ -408,6 +409,7 @@ async function uploadProjects(
 
   let context: BrowserContext | null = null
   try {
+    onStage?.('browser')
     context = await launchChrome(profile, log)
     const listPage = context.pages()[0] ?? (await context.newPage())
     log('打开项目列表页面…')
@@ -428,6 +430,7 @@ async function uploadProjects(
     let index = 0
     for (const [projectNo, files] of projectMap) {
       index += 1
+      onStage?.('upload')
       log(`开始处理 ${index}/${total} 项目编号：${projectNo}（文件数 ${files.length}）`)
       try {
         await listPage.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 60000 })
@@ -471,7 +474,9 @@ async function uploadProjects(
 export async function runArchive(
   options: SpArchiveOptions,
   log: LogFn = () => undefined,
+  onStage: (stage: string) => void = () => undefined,
 ): Promise<SpArchiveRunResult> {
+  onStage('read')
   const config = loadToolConfig()
   const ra = requireRaProcessSettings()
   const profile = config.profile
@@ -500,6 +505,7 @@ export async function runArchive(
   const archiveResults = new Map<number, { dest: string; status: string }>()
 
   if (options.enableArchive !== false) {
+    onStage('archive')
     log('')
     log('========== 第一步：存档 ==========')
     for (const row of rows) {
@@ -547,7 +553,13 @@ export async function runArchive(
     }
     log('')
     log('========== 第二步：上传 ==========')
-    uploadStatus = await uploadProjects(rows, profile, config.raProcessProjectUrl, log)
+    uploadStatus = await uploadProjects(
+      rows,
+      profile,
+      config.raProcessProjectUrl,
+      log,
+      onStage,
+    )
   } else {
     for (const row of rows) uploadStatus.set(row.row, '未启用上传')
   }
@@ -592,6 +604,7 @@ export async function runArchive(
     }
   }
 
+  onStage('writeback')
   const outputExcelPath = options.writeBack
     ? options.excelPath
     : uniqueOutputPath(options.excelPath, '_执行结果')
@@ -611,5 +624,6 @@ export async function runArchive(
     files: value.files,
   }))
 
+  onStage('done')
   return { items, stats, outputExcelPath, uploadPlan }
 }

@@ -1,0 +1,146 @@
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 34px 18px;
+  text-align: center;
+}
+
+.empty-visual {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 96px;
+  margin-bottom: 4px;
+}
+
+.empty-visual-glow {
+  position: absolute;
+  width: 86px;
+  height: 66px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse,
+    color-mix(in oklab, var(--color-accent) 10%, transparent),
+    transparent 70%
+  );
+  filter: blur(10px);
+}
+
+.empty-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 54px;
+  height: 66px;
+  padding: 12px 10px;
+  border: var(--rule-hair) solid color-mix(in oklab, var(--color-accent) 22%, var(--color-rule));
+  border-radius: 13px;
+  background:
+    linear-gradient(
+      155deg,
+      color-mix(in oklab, var(--color-accent) 5%, var(--color-paper-3)),
+      var(--color-paper-2)
+    );
+  box-shadow:
+    0 1px 0 color-mix(in oklab, white 32%, transparent) inset,
+    0 12px 26px -18px color-mix(in oklab, var(--color-accent) 34%, transparent);
+}
+
+.empty-sheet-head {
+  width: 12px;
+  height: 12px;
+  margin-bottom: 3px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--color-accent) 20%, var(--color-paper-2));
+}
+
+.empty-sheet-line {
+  display: block;
+  width: 70%;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--color-ink) 13%, transparent);
+}
+
+.empty-sheet-line.is-wide {
+  width: 100%;
+}
+
+.empty-sheet-line.is-short {
+  width: 44%;
+}
+
+.empty-sheet-badge {
+  position: absolute;
+  right: -7px;
+  bottom: 9px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--color-paper-2);
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  box-shadow: 0 4px 10px -4px color-mix(in oklab, var(--color-accent) 55%, transparent);
+}
+
+.empty-spark {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--color-accent) 64%, transparent);
+}
+
+.empty-spark.is-one {
+  top: 22px;
+  right: 17px;
+}
+
+.empty-spark.is-two {
+  bottom: 26px;
+  left: 18px;
+  width: 3px;
+  height: 3px;
+  opacity: 0.55;
+}
+
+.empty-title {
+  color: var(--color-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.empty-description {
+  max-width: 340px;
+  color: var(--color-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.empty-action {
+  margin-top: 3px;
+  padding: 5px 12px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-pill);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
+}
+
+.empty-action:hover {
+  border-color: color-mix(in oklab, var(--color-accent) 38%, var(--color-rule));
+  background: color-mix(in oklab, var(--color-accent) 7%, var(--color-paper-2));
+  color: var(--color-ink);
+}

@@ -17,6 +17,9 @@ import type {
   WatermarkResponse,
 } from '../src/shared/types'
 import { runWatermarkBatch } from './pdf/watermark'
+import { registerDocRenameIpc } from './docRename'
+import { registerLocalToolsIpc } from './localTools'
+import { registerAppConfigIpc } from './appConfig'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -26,6 +29,10 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 app.setName('虚拟打印')
+
+registerDocRenameIpc()
+registerLocalToolsIpc()
+registerAppConfigIpc()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 

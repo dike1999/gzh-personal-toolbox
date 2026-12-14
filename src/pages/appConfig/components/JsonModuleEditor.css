@@ -1,0 +1,72 @@
+.json-module {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  overflow: hidden;
+  transition: border-color var(--dur-base) var(--ease-out);
+}
+
+.json-module.has-error {
+  border-color: color-mix(in oklab, var(--color-bad) 58%, var(--color-rule));
+}
+
+.json-module-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 8px;
+}
+
+.json-module-head h4 {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.json-module-head p {
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: 10.5px;
+}
+
+.json-module-badge {
+  flex: none;
+  padding: 1px 5px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 4px;
+  color: var(--color-muted);
+  font-family: var(--font-outlier);
+  font-size: 9px;
+}
+
+.json-module-editor {
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border: 0;
+  border-top: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font-family: var(--font-outlier);
+  font-size: 10.5px;
+  line-height: 1.55;
+  outline: none;
+  resize: vertical;
+}
+
+.json-module-editor:focus {
+  background: color-mix(in oklab, var(--color-accent) 4%, var(--color-paper-2));
+}
+
+.json-module-error {
+  padding: 7px 12px;
+  border-top: var(--rule-hair) solid color-mix(in oklab, var(--color-bad) 30%, var(--color-rule));
+  background: color-mix(in oklab, var(--color-bad) 6%, var(--color-paper));
+  color: var(--color-bad);
+  font-size: 10.5px;
+}

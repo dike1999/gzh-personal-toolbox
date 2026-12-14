@@ -18,13 +18,35 @@
 }
 
 .submode-tabs {
+  position: relative;
   display: flex;
   border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-part);
   overflow: hidden;
+  background: var(--color-paper-2);
+}
+
+.submode-tabs::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 3px);
+  border-radius: calc(var(--radius-part) - 2px);
+  background: color-mix(in oklab, var(--color-accent) 11%, var(--color-paper-3));
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--color-ink) 12%, transparent);
+  transform: translateX(0);
+  transition: transform var(--dur-base) var(--ease-spring);
+}
+
+.submode-tabs:has(button:nth-child(2).is-active)::before {
+  transform: translateX(calc(100% + 2px));
 }
 
 .submode-tabs button {
+  position: relative;
+  z-index: 1;
   min-height: 28px;
   padding: 0 12px;
   border: 0;
@@ -39,8 +61,8 @@
 }
 
 .submode-tabs button.is-active {
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  background: transparent;
+  color: var(--color-ink);
 }
 
 .rename-source {

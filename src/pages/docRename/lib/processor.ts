@@ -14,6 +14,14 @@ export class ProcessingCanceled extends Error {
   }
 }
 
+export type ProcessingStage =
+  | 'read'
+  | 'extract'
+  | 'detect'
+  | 'fields'
+  | 'qr'
+  | 'rename'
+
 export const ERROR_CATEGORY = {
   OCR_INIT: 'OCR初始化失败',
   PDF_OPEN: 'PDF打开失败',
@@ -144,6 +152,7 @@ interface ProcessOptions {
   renamedNames: string[]
   log: (message: string) => void
   shouldStop?: () => boolean
+  onStage?: (stage: ProcessingStage) => void
 }
 
 function ensureActive(options: ProcessOptions): void {
@@ -175,13 +184,16 @@ async function processWordFile(
   const { log } = options
   try {
     ensureActive(options)
+    options.onStage?.('read')
     log('')
     log(`处理文件: ${file.name}`)
     const data = await window.docRenameApi.readFile(file.path)
     if (!data) throw new Error('无法读取文件内容')
     const text = await extractDocxText(data)
+    options.onStage?.('extract')
     ensureActive(options)
     const docType = detectDocumentType(text)
+    options.onStage?.('detect')
     log(`识别类型: ${docType}`)
     if (docType !== '预审查意见记录表') {
       const reason = 'Word 文件类型不是预审查意见记录表，跳过处理'
@@ -197,6 +209,7 @@ async function processWordFile(
     log(`受理号: ${receiptNo}`)
     const newName = `${receiptNo.replace(/[<>:"/\\|?*]/g, '_')}预审查意见记录表.docx`
     ensureActive(options)
+    options.onStage?.('rename')
     const renamed = await window.docRenameApi.rename([{ from: file.path, toName: newName }])
     const item = renamed.items[0]
     if (!item?.ok) {
@@ -233,10 +246,12 @@ async function processPdfFile(
     log('')
     log(`处理文件: ${file.name}`)
     ensureActive(options)
+    options.onStage?.('read')
     const data = await window.docRenameApi.readFile(file.path)
     ensureActive(options)
     if (!data) throw new Error('无法读取文件内容')
     pdf = await loadPdfDocument(data)
+    options.onStage?.('extract')
     ensureActive(options)
 
     const pageCache = new Map<number, PageData>()
@@ -279,6 +294,7 @@ async function processPdfFile(
       firstOcrText,
       log,
     )
+    options.onStage?.('detect')
     ensureActive(options)
     log(`识别类型: ${docType}`)
     if (docType === '未知' || docType === '冲突') {
@@ -338,12 +354,14 @@ async function processPdfFile(
     bundle.useDeep = config.useDeep
     bundle.useOcr = config.useOcr && useOcr
 
+    options.onStage?.('fields')
     const extracted = await runConfigExtraction(ctx, config as DocConfig)
     let newName = extracted.newName
     const results = extracted.results
     let qrCheckResult = '未检查'
     let qrCheckReason = ''
     if (checkQr && (docType === '注册证' || docType === '变更批件')) {
+      options.onStage?.('qr')
       const qr = await analyzePdfQr(pdf, qrTargetText || '没有符合条件', options.shouldStop)
       const statusMap: Record<string, string> = {
         命中: '【QR无效】',
@@ -359,6 +377,7 @@ async function processPdfFile(
     }
 
     ensureActive(options)
+    options.onStage?.('rename')
     const renamed = await window.docRenameApi.rename([{ from: file.path, toName: newName }])
     const item = renamed.items[0]
     if (!item?.ok) {

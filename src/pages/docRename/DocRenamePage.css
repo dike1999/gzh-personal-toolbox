@@ -15,6 +15,13 @@
   border-bottom: var(--rule-hair) solid var(--color-rule-2);
 }
 
+.doc-run-stage {
+  flex: none;
+  padding: 0 var(--space-lg);
+  border-bottom: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--color-paper);
+}
+
 .doc-progress-track {
   flex: 1;
   height: 2px;
@@ -24,10 +31,22 @@
 }
 
 .doc-progress-bar {
+  position: relative;
+  overflow: hidden;
   display: block;
   height: 100%;
-  background: var(--color-accent);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--color-accent), color-mix(in oklab, var(--color-accent) 68%, white));
   transition: width var(--dur-short) var(--ease-out);
+}
+
+.doc-progress-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, oklch(100% 0 0 / 0.55), transparent);
+  animation: progress-shine 1.3s var(--ease-in-out) infinite;
 }
 
 .doc-progress-label {

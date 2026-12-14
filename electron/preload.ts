@@ -1,9 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  DocRenameApi,
+  EmailDraftApi,
   PdfApi,
   PdfBatchProgress,
   RenamePair,
   WatermarkOptions,
+  SpArchiveApi,
+  SettingsApi,
 } from '../src/shared/types'
 
 const pdfApi: PdfApi = {
@@ -36,3 +40,73 @@ const pdfApi: PdfApi = {
 }
 
 contextBridge.exposeInMainWorld('pdfApi', pdfApi)
+
+const docRenameApi: DocRenameApi = {
+  pickFolder: () => ipcRenderer.invoke('doc-rename:pick-folder'),
+  readFile: (targetPath) => ipcRenderer.invoke('doc-rename:read-file', targetPath),
+  rename: (targets) => ipcRenderer.invoke('doc-rename:rename', targets),
+  renameFolders: (folderPaths) =>
+    ipcRenderer.invoke('doc-rename:rename-folders', folderPaths),
+  exportReport: (folderPath, rows) =>
+    ipcRenderer.invoke('doc-rename:export-report', folderPath, rows),
+  fetchPage: (url, targetText) =>
+    ipcRenderer.invoke('doc-rename:fetch-page', url, targetText),
+  abortFetch: () => ipcRenderer.invoke('doc-rename:abort-fetch'),
+  showInFolder: (targetPath) =>
+    ipcRenderer.invoke('doc-rename:show-in-folder', targetPath),
+}
+
+contextBridge.exposeInMainWorld('docRenameApi', docRenameApi)
+
+const spArchiveApi: SpArchiveApi = {
+  pickConfig: () => ipcRenderer.invoke('local-tools:pick-config'),
+  loadConfig: (configPath) => ipcRenderer.invoke('local-tools:load-config', configPath),
+  pickExcel: () => ipcRenderer.invoke('local-tools:pick-excel'),
+  findTodaySummary: (folderPath) => ipcRenderer.invoke('sp-archive:find-summary', folderPath),
+  pickFolder: () => ipcRenderer.invoke('local-tools:pick-folder'),
+  preview: (excelPath) => ipcRenderer.invoke('sp-archive:preview', excelPath),
+  run: (options) => ipcRenderer.invoke('sp-archive:run', options),
+  showInFolder: (targetPath) => ipcRenderer.invoke('local-tools:show-in-folder', targetPath),
+  onLog: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, line: string) => handler(line)
+    ipcRenderer.on('sp-archive:log', listener)
+    return () => ipcRenderer.removeListener('sp-archive:log', listener)
+  },
+  onStage: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, stage: string) => handler(stage)
+    ipcRenderer.on('sp-archive:stage', listener)
+    return () => ipcRenderer.removeListener('sp-archive:stage', listener)
+  },
+}
+
+const emailDraftApi: EmailDraftApi = {
+  pickConfig: () => ipcRenderer.invoke('local-tools:pick-config'),
+  loadConfig: (configPath) => ipcRenderer.invoke('local-tools:load-config', configPath),
+  pickExcel: () => ipcRenderer.invoke('local-tools:pick-excel'),
+  pickFolder: () => ipcRenderer.invoke('local-tools:pick-folder'),
+  run: (options) => ipcRenderer.invoke('email-draft:run', options),
+  showInFolder: (targetPath) => ipcRenderer.invoke('local-tools:show-in-folder', targetPath),
+  onLog: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, line: string) => handler(line)
+    ipcRenderer.on('email-draft:log', listener)
+    return () => ipcRenderer.removeListener('email-draft:log', listener)
+  },
+  onStage: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, stage: string) => handler(stage)
+    ipcRenderer.on('email-draft:stage', listener)
+    return () => ipcRenderer.removeListener('email-draft:stage', listener)
+  },
+}
+
+contextBridge.exposeInMainWorld('spArchiveApi', spArchiveApi)
+contextBridge.exposeInMainWorld('emailDraftApi', emailDraftApi)
+
+const settingsApi: SettingsApi = {
+  get: () => ipcRenderer.invoke('settings:get'),
+  save: (settings) => ipcRenderer.invoke('settings:save', settings),
+  pickJson: () => ipcRenderer.invoke('settings:pick-json'),
+  importFile: (kind, filePath) => ipcRenderer.invoke('settings:import', kind, filePath),
+  exportFile: () => ipcRenderer.invoke('settings:export'),
+}
+
+contextBridge.exposeInMainWorld('settingsApi', settingsApi)
