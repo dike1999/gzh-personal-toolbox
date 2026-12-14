@@ -38,6 +38,7 @@ export interface CiphertextOptions {
   ratio: number
   pageRange?: { start: number; end: number }
   keepPages?: number[]
+  template?: { boxes: Box[]; keepBoxes: Box[] }
 }
 
 export interface ProcessResult {
@@ -258,15 +259,19 @@ function columnBounds(
   lines: number[],
   fallback: { left: number; right: number },
 ): Box | null {
-  const reach = 30
-  const leftCandidates = lines.filter(
-    (x) => x <= header.x0 + 1 && x >= header.x0 - reach,
-  )
-  const rightCandidates = lines.filter(
-    (x) => x >= header.x1 - 1 && x <= header.x1 + reach,
-  )
-  const left = leftCandidates.length ? Math.min(...leftCandidates) : fallback.left
-  const right = rightCandidates.length ? Math.max(...rightCandidates) : fallback.right
+  const center = (header.x0 + header.x1) / 2
+  const headerWidth = header.x1 - header.x0
+  const sorted = [...lines].sort((a, b) => a - b)
+  let best: { left: number; right: number; distance: number } | null = null
+  for (let index = 0; index < sorted.length - 1; index += 1) {
+    const left = sorted[index]
+    const right = sorted[index + 1]
+    if (right - left < headerWidth) continue
+    const distance = Math.abs((left + right) / 2 - center)
+    if (!best || distance < best.distance) best = { left, right, distance }
+  }
+  const left = best?.left ?? fallback.left
+  const right = best?.right ?? fallback.right
   return right > left
     ? { x0: left, x1: right, y0: header.y0, y1: header.y1 }
     : null
@@ -471,6 +476,34 @@ async function processPage(
       result: emptyResult(page.pageNumber, '手动保留原页'),
       boxes: [],
       keepBoxes: [],
+    }
+  }
+  if (options.template) {
+    const lines = await detectVerticalLines(page, 0)
+    if (lines.length < 2) {
+      return {
+        result: emptyResult(page.pageNumber, '未检测到表格线，保留原页'),
+        boxes: [],
+        keepBoxes: [],
+      }
+    }
+    const update = collectOnly
+      ? undefined
+      : await maskedPage(page, options.template.boxes, options.template.keepBoxes)
+    return {
+      result: {
+        page: page.pageNumber,
+        kind: 'text',
+        homepage: false,
+        standardColumn: true,
+        resultNumbers: 0,
+        modified: true,
+        note: '按模板页列宽遮盖',
+      },
+      boxes: options.template.boxes,
+      keepBoxes: options.template.keepBoxes,
+      update,
+      mode: 'column',
     }
   }
   const items = content.items.filter((item) => 'str' in item) as TextItem[]
@@ -725,10 +758,12 @@ export async function previewPdf(
   previews: Array<{ page: number; dataUrl: string }>
   pages: CiphertextPageResult[]
   scanned: boolean
+  plans: Array<{ page: number; boxes: Box[]; keepBoxes: Box[] }>
 }> {
   const pdf = await pdfjsLib.getDocument({ data }).promise
   const previews: Array<{ page: number; dataUrl: string }> = []
   const pages: CiphertextPageResult[] = []
+  const plans: Array<{ page: number; boxes: Box[]; keepBoxes: Box[] }> = []
   let anyScanned = false
   const start = Math.max(1, options.pageRange?.start ?? 1)
   const end = Math.min(pdf.numPages, options.pageRange?.end ?? pdf.numPages)
@@ -754,6 +789,7 @@ export async function previewPdf(
       modified: mode !== 'skip',
       note: mode === 'skip' ? '无遮盖计划' : '已生成遮盖计划',
     })
+    if (boxes.length) plans.push({ page: pageNumber, boxes, keepBoxes })
     if (!boxes.length) continue
     const scale = 1.2
     const base = await renderPage(page, scale * 72)
@@ -784,5 +820,5 @@ export async function previewPdf(
     previews.push({ page: pageNumber, dataUrl: canvas.toDataURL('image/jpeg', 0.82) })
   }
   await pdf.destroy()
-  return { previews, pages, scanned: anyScanned }
+  return { previews, pages, scanned: anyScanned, plans }
 }

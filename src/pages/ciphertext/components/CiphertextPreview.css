@@ -58,3 +58,14 @@
   color: var(--color-muted);
   text-align: center;
 }
+
+.cipher-preview-template {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--color-accent);
+  cursor: pointer;
+}

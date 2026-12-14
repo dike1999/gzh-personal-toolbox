@@ -22,6 +22,7 @@ export interface CiphertextModel {
   endPage: number
   overrides: Record<string, boolean>
   analyses: Record<string, { kind: 'text' | 'ocr'; standard: boolean }>
+  templatePages: Record<string, number>
   running: boolean
   progress: string
   previews: CiphertextPreview[]
@@ -33,6 +34,7 @@ export interface CiphertextModel {
   setStartPage: (value: number) => void
   setEndPage: (value: number) => void
   toggleKeep: (filePath: string, page: number) => void
+  setTemplatePage: (filePath: string, page: number) => void
   preview: () => Promise<void>
   rework: (filePath: string) => void
   cancel: () => void
@@ -63,6 +65,17 @@ export function useCiphertext(): CiphertextModel {
   const [previews, setPreviews] = useState<CiphertextPreview[]>([])
   const [analyses, setAnalyses] = useState<
     Record<string, { kind: 'text' | 'ocr'; standard: boolean }>
+  >({})
+  const [templatePages, setTemplatePages] = useState<Record<string, number>>({})
+  const [plans, setPlans] = useState<
+    Record<
+      string,
+      Array<{
+        page: number
+        boxes: Array<{ x0: number; y0: number; x1: number; y1: number }>
+        keepBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }>
+      }>
+    >
   >({})
   const cancelRef = useRef(false)
 
@@ -133,6 +146,11 @@ export function useCiphertext(): CiphertextModel {
               ratio,
               pageRange,
               keepPages: keepPagesFor(file.path),
+              template: (() => {
+                const templatePage = templatePages[file.path]
+                const plan = plans[file.path]?.find((item) => item.page === templatePage)
+                return plan ? { boxes: plan.boxes, keepBoxes: plan.keepBoxes } : undefined
+              })(),
             },
             (page, total) =>
               setProgress(`正在处理：${file.name}（${page}/${total} 页）`),
@@ -189,6 +207,11 @@ export function useCiphertext(): CiphertextModel {
           6,
         )
         next.push({ filePath: file.path, pages: result.previews })
+        setPlans((current) => ({ ...current, [file.path]: result.plans }))
+        setTemplatePages((current) => ({
+          ...current,
+          [file.path]: current[file.path] ?? result.plans[0]?.page ?? 0,
+        }))
         setAnalyses((current) => ({
           ...current,
           [file.path]: {
@@ -210,6 +233,10 @@ export function useCiphertext(): CiphertextModel {
   function toggleKeep(filePath: string, page: number) {
     const key = `${filePath}:${page}`
     setOverrides((current) => ({ ...current, [key]: !current[key] }))
+  }
+
+  function setTemplatePage(filePath: string, page: number) {
+    setTemplatePages((current) => ({ ...current, [filePath]: page }))
   }
 
   function rework(filePath: string) {
@@ -234,6 +261,7 @@ export function useCiphertext(): CiphertextModel {
     endPage,
     overrides,
     analyses,
+    templatePages,
     running,
     progress,
     previews,
@@ -245,6 +273,7 @@ export function useCiphertext(): CiphertextModel {
     setStartPage,
     setEndPage,
     toggleKeep,
+    setTemplatePage,
     preview,
     rework,
     cancel: () => {

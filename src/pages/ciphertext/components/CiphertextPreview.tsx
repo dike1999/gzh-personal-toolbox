@@ -5,9 +5,17 @@ interface PreviewProps {
   items: PreviewItem[]
   overrides: Record<string, boolean>
   onToggleKeep: (filePath: string, page: number) => void
+  templatePages: Record<string, number>
+  onSetTemplate: (filePath: string, page: number) => void
 }
 
-export default function CiphertextPreview({ items, overrides, onToggleKeep }: PreviewProps) {
+export default function CiphertextPreview({
+  items,
+  overrides,
+  onToggleKeep,
+  templatePages,
+  onSetTemplate,
+}: PreviewProps) {
   if (!items.length) return null
   return (
     <section className="cipher-preview">
@@ -25,6 +33,15 @@ export default function CiphertextPreview({ items, overrides, onToggleKeep }: Pr
               <figure key={page.page} className="cipher-preview-page">
                 <img src={page.dataUrl} alt={`第 ${page.page} 页预览`} />
                 <figcaption>第 {page.page} 页</figcaption>
+                <label className="cipher-preview-template">
+                  <input
+                    type="radio"
+                    name={`template-${item.filePath}`}
+                    checked={templatePages[item.filePath] === page.page}
+                    onChange={() => onSetTemplate(item.filePath, page.page)}
+                  />
+                  设为模板
+                </label>
                 <button
                   className="cipher-link"
                   onClick={() => onToggleKeep(item.filePath, page.page)}

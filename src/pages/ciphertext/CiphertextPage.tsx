@@ -16,6 +16,8 @@ export default function CiphertextPage() {
         items={model.previews}
         overrides={model.overrides}
         onToggleKeep={model.toggleKeep}
+        templatePages={model.templatePages}
+        onSetTemplate={model.setTemplatePage}
       />
       <CiphertextFileTable
         model={{
