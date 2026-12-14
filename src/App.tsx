@@ -8,31 +8,9 @@ import RunReport from './pages/virtualPrint/components/RunReport'
 import HistoryPanel from './pages/virtualPrint/components/HistoryPanel'
 import NotificationBar from './pages/virtualPrint/components/NotificationBar'
 import { useVirtualPrint } from './pages/virtualPrint/useVirtualPrint'
-import AutoRenamePage from './pages/autoRename/AutoRenamePage'
-import AutoWatermarkPage from './pages/autoWatermark/AutoWatermarkPage'
-import DocRenamePage from './pages/docRename/DocRenamePage'
-import SpArchivePage from './pages/spArchive/SpArchivePage'
-import EmailDraftPage from './pages/emailDraft/EmailDraftPage'
-import AppConfigPage from './pages/appConfig/AppConfigPage'
-import { useAppConfig } from './pages/appConfig/useAppConfig'
 
 function App() {
   const [activeToolId, setActiveToolId] = useState<ToolId>('virtual-print')
-  const [toolOrder, setToolOrder] = useState<ToolId[]>(() => {
-    try {
-      const raw = localStorage.getItem('toolbox.toolOrder')
-      const saved = raw ? (JSON.parse(raw) as ToolId[]) : []
-      const known = TOOLS.map((tool) => tool.id)
-      const valid = saved.filter((id, index) => known.includes(id) && saved.indexOf(id) === index)
-      const preferred: ToolId[] = ['doc-rename', 'sp-archive', 'email-draft', 'app-config']
-      const ordered: ToolId[] = preferred.every((id) => valid.includes(id))
-        ? valid
-        : [...preferred, ...valid.filter((id) => !preferred.includes(id))]
-      return [...ordered, ...known.filter((id) => !ordered.includes(id))]
-    } catch {
-      return TOOLS.map((tool) => tool.id)
-    }
-  })
   const [theme, setTheme] = useState<ThemeName>(() => {
     const saved = localStorage.getItem('toolbox.theme')
     if (saved === 'dark' || saved === 'light' || saved === 'system') return saved
@@ -46,13 +24,9 @@ function App() {
     () => localStorage.getItem('toolbox.railCollapsed') === '1',
   )
   const virtualPrint = useVirtualPrint()
-  const appConfig = useAppConfig()
 
-  const orderedTools = toolOrder
-    .map((id) => TOOLS.find((tool) => tool.id === id))
-    .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool))
+  const orderedTools = TOOLS
   const activeTool = TOOLS.find((tool) => tool.id === activeToolId) ?? TOOLS[0]
-  const isVirtualPrint = activeTool.id === 'virtual-print'
   const resolvedTheme: 'light' | 'dark' =
     theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
 
@@ -75,10 +49,6 @@ function App() {
   }, [activeTool])
 
   useEffect(() => {
-    localStorage.setItem('toolbox.toolOrder', JSON.stringify(toolOrder))
-  }, [toolOrder])
-
-  useEffect(() => {
     localStorage.setItem('toolbox.railCollapsed', railCollapsed ? '1' : '0')
   }, [railCollapsed])
 
@@ -91,38 +61,19 @@ function App() {
         collapsed={railCollapsed}
         theme={theme}
         onSelect={setActiveToolId}
-        onReorder={(order) => {
-          setToolOrder(order)
-          localStorage.setItem('toolbox.toolOrder', JSON.stringify(order))
-        }}
+        onReorder={() => {}}
         onThemeChange={setTheme}
         onCollapse={() => setRailCollapsed(true)}
         onExpand={() => setRailCollapsed(false)}
       />
 
       <main className="workspace">
-        {activeTool.id === 'doc-rename' ? (
-          <DocRenamePage />
-        ) : activeTool.id === 'sp-archive' ? (
-          <SpArchivePage />
-        ) : activeTool.id === 'email-draft' ? (
-          <EmailDraftPage />
-        ) : activeTool.id === 'app-config' ? (
-          <AppConfigPage model={appConfig} />
-        ) : activeTool.id === 'auto-rename' ? (
-          <AutoRenamePage />
-        ) : activeTool.id === 'auto-watermark' ? (
-          <AutoWatermarkPage />
-        ) : isVirtualPrint ? (
-          <VirtualPrintPage vm={virtualPrint} />
-        ) : (
-          <div className="blank-page" />
-        )}
+        <VirtualPrintPage vm={virtualPrint} />
       </main>
 
-      {isVirtualPrint && <RunReport vm={virtualPrint} />}
-      {isVirtualPrint && <HistoryPanel vm={virtualPrint} />}
-      {isVirtualPrint && <NotificationBar vm={virtualPrint} />}
+      <RunReport vm={virtualPrint} />
+      <HistoryPanel vm={virtualPrint} />
+      <NotificationBar vm={virtualPrint} />
     </div>
   )
 }

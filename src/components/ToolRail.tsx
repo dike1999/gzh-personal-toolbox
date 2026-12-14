@@ -1,45 +1,9 @@
 import { useEffect, useState } from 'react'
-import type { ReactElement } from 'react'
 import './ToolRail.css'
-import {
-  ArchiveBoxIcon,
-  DocumentRenameIcon,
-  GearIcon,
-  LockIcon,
-  MailDraftIcon,
-  PanelIcon,
-  PencilIcon,
-  PrintIcon,
-  StampIcon,
-  ThemeIcon,
-  ToolboxMark,
-  WatermarkIcon,
-} from './icons'
+import { PanelIcon, PrintIcon, ThemeIcon, ToolboxMark } from './icons'
 import settingIcon from '../assets/setting.png'
 import type { ThemeName, ToolDefinition, ToolId } from '../shared/tools'
 import { THEMES } from '../shared/tools'
-
-const TOOL_ICONS: Record<ToolId, () => ReactElement> = {
-  'doc-rename': DocumentRenameIcon,
-  'sp-archive': ArchiveBoxIcon,
-  'email-draft': MailDraftIcon,
-  'app-config': GearIcon,
-  'virtual-print': PrintIcon,
-  'watermark-print': WatermarkIcon,
-  ciphertext: LockIcon,
-  'auto-rename': PencilIcon,
-  'auto-watermark': StampIcon,
-}
-
-const AVAILABLE_TOOLS: ToolId[] = [
-  'doc-rename',
-  'sp-archive',
-  'email-draft',
-  'app-config',
-  'virtual-print',
-  'auto-rename',
-  'auto-watermark',
-]
 
 interface ToolRailProps {
   tools: ToolDefinition[]
@@ -129,7 +93,6 @@ export default function ToolRail({
       <nav className="tool-nav" aria-label="小工具列表">
         {tools.map((tool, index) => {
           const active = tool.id === activeToolId
-          const open = AVAILABLE_TOOLS.includes(tool.id)
           const dragging = tool.id === draggingId
           const dropTarget = tool.id === dropTargetId && tool.id !== draggingId
           return (
@@ -167,10 +130,11 @@ export default function ToolRail({
                 setDropTargetId(null)
               }}
             >
-              <span className="tool-entry-icon">{TOOL_ICONS[tool.id]()}</span>
+              <span className="tool-entry-icon">
+                <PrintIcon />
+              </span>
               <span className="tool-entry-index">{String(index + 1).padStart(2, '0')}</span>
               <span className="tool-entry-name">{tool.name}</span>
-              {!open && <span className="tool-entry-state">待开放</span>}
             </button>
           )
         })}
