@@ -43,7 +43,7 @@ export default function SpArchivePage() {
         {stats && (
           <span className="sp-stats">
             存档 {stats.archived} · 跳过 {stats.skipped} · 无需存档 {stats.noArchive} · 失败 {stats.failed}
-            {' · '}模拟上传 {stats.uploadPlanned} · 未上传 {stats.uploadSkipped}
+            {' · '}上传成功 {stats.uploadPlanned} · 未上传 {stats.uploadSkipped}
           </span>
         )}
         {model.result && (

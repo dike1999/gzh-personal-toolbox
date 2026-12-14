@@ -4,12 +4,45 @@ import path from 'node:path'
 import { app } from 'electron'
 import type {
   AppSensitiveSettings,
+  LegacyConfigShape,
   RaProcessSettings,
   SensitiveSettingsResult,
 } from '../../src/shared/types'
 
+const LEGACY_SITE_KEYS = new Set([
+  'timeout_seconds',
+  'page_load_timeout_seconds',
+  'page_wait_milliseconds',
+  'verify_ssl',
+  'use_system_certificate_store',
+  'user_agent',
+  'browser_mode',
+  'cdp_url',
+  'remote_debugging_port',
+  'auto_start_chrome',
+  'chrome_startup_timeout_seconds',
+  'close_chrome_after_run',
+  'ra_process_project_url',
+  'ra_process_tracking_url',
+])
+
 function storagePath(): string {
   return path.join(app.getPath('userData'), 'sensitive-settings.json')
+}
+
+export function sanitizeLegacyConfig(legacy: LegacyConfigShape): LegacyConfigShape {
+  const site = legacy.site
+  if (!site || typeof site !== 'object') return legacy
+  const nextSite: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(site)) {
+    if (!LEGACY_SITE_KEYS.has(key)) nextSite[key] = value
+  }
+  return { ...legacy, site: nextSite }
+}
+
+function sanitizeSettings(settings: AppSensitiveSettings): AppSensitiveSettings {
+  if (!settings.legacyConfig) return settings
+  return { ...settings, legacyConfig: sanitizeLegacyConfig(settings.legacyConfig) }
 }
 
 export function getStoragePath(): string {
@@ -22,7 +55,7 @@ export function readSettings(): AppSensitiveSettings {
   try {
     const raw = readFileSync(target, 'utf8').replace(/^\uFEFF/, '')
     const parsed = JSON.parse(raw) as AppSensitiveSettings
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    return parsed && typeof parsed === 'object' ? sanitizeSettings(parsed) : {}
   } catch {
     return {}
   }
@@ -30,9 +63,10 @@ export function readSettings(): AppSensitiveSettings {
 
 export async function writeSettings(settings: AppSensitiveSettings): Promise<void> {
   const target = storagePath()
+  const next = sanitizeSettings(settings)
   const dir = path.dirname(target)
   await fs.mkdir(dir, { recursive: true, mode: 0o700 })
-  await fs.writeFile(target, JSON.stringify(settings, null, 2), { encoding: 'utf8', mode: 0o600 })
+  await fs.writeFile(target, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 })
   try {
     await fs.chmod(target, 0o600)
   } catch {
@@ -57,8 +91,23 @@ export async function saveSettings(
   if (!incoming || typeof incoming !== 'object') throw new Error('配置格式不合法')
   if (incoming.legacyConfig) validateLegacyConfig(incoming.legacyConfig)
   if (incoming.raProcess) validateRaProcess(incoming.raProcess)
-  await writeSettings(incoming)
-  return settingsResult(incoming)
+  const next = sanitizeSettings(incoming)
+  await writeSettings(next)
+  return settingsResult(next)
+}
+
+export async function pruneLegacySiteKeys(): Promise<void> {
+  const target = storagePath()
+  if (!existsSync(target)) return
+  try {
+    const raw = readFileSync(target, 'utf8').replace(/^\uFEFF/, '')
+    const parsed = JSON.parse(raw) as AppSensitiveSettings
+    const next = sanitizeSettings(parsed)
+    if (JSON.stringify(next) === JSON.stringify(parsed)) return
+    await writeSettings(next)
+  } catch {
+    // Ignore malformed files here; the config page reports parse errors.
+  }
 }
 
 function validateLegacyConfig(value: unknown): Record<string, unknown> {
@@ -100,7 +149,7 @@ export async function importSettingsFile(
   const parsed = JSON.parse(raw) as unknown
   if (kind === 'all') {
     if (!parsed || typeof parsed !== 'object') throw new Error('配置文件不是对象')
-    const candidate = parsed as AppSensitiveSettings
+    const candidate = sanitizeSettings(parsed as AppSensitiveSettings)
     if (candidate.legacyConfig) validateLegacyConfig(candidate.legacyConfig)
     if (candidate.raProcess) validateRaProcess(candidate.raProcess)
     await writeSettings(candidate)
@@ -108,7 +157,7 @@ export async function importSettingsFile(
   }
   const settings = readSettings()
   if (kind === 'legacy') {
-    settings.legacyConfig = validateLegacyConfig(parsed)
+    settings.legacyConfig = sanitizeLegacyConfig(validateLegacyConfig(parsed))
   } else {
     settings.raProcess = validateRaProcess(parsed)
   }

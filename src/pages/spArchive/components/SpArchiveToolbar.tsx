@@ -5,7 +5,7 @@ export default function SpArchiveToolbar({ model }: { model: SpArchiveModel }) {
   return (
     <header className="sp-header">
       <div className="sp-banner">
-        真实执行：自动登录内网 SSO，并将文件上传到 RA Process 对应项目文件夹
+        自动登录内网 SSO，将文件上传到 RA Process 对应项目文件夹
       </div>
       <div className="sp-path-row">
         <span className="sp-path" title={model.configPath}>

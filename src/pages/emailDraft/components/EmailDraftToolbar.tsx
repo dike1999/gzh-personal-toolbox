@@ -5,7 +5,7 @@ export default function EmailDraftToolbar({ model }: { model: EmailDraftModel })
   return (
     <header className="ed-header">
       <div className="ed-banner">
-        真实执行：自动导出线上业务报表，并通过 Outlook COM 创建草稿（不自动发送）
+        自动导出线上业务报表，并通过 Outlook COM 创建草稿（不自动发送）
       </div>
       <div className="ed-grid">
         <div className="ed-field">

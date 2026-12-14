@@ -8,12 +8,15 @@ import type {
 import {
   getStoragePath,
   importSettingsFile,
+  pruneLegacySiteKeys,
   readSettings,
   saveSettings,
   settingsResult,
 } from './store'
 
 export function registerAppConfigIpc(): void {
+  void pruneLegacySiteKeys()
+
   ipcMain.handle('settings:get', async (): Promise<SensitiveSettingsResult> => settingsResult())
 
   ipcMain.handle('settings:save', async (_event, incoming: unknown) => {
