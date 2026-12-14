@@ -1,0 +1,225 @@
+.cv-layout {
+  --cv-h1: 12.5px;
+  --cv-h2: 12px;
+  --cv-meta: 11px;
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.cv-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+}
+
+.cv-nav button {
+  line-height: 1.6;
+  border: 0;
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cv-nav button:hover {
+  background: var(--color-paper-3);
+}
+
+.cv-nav button.is-active {
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-weight: 500;
+}
+
+.cv-nav-group {
+  padding: 10px 8px 2px;
+  font-size: 10.5px;
+  color: var(--color-muted);
+  opacity: 0.7;
+  letter-spacing: 0.08em;
+}
+
+.cv-nav-sub {
+  padding-left: 14px !important;
+  font-size: 10.5px !important;
+  font-weight: 400 !important;
+  color: var(--color-muted) !important;
+}
+
+.cv-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cv-section {
+  scroll-margin-top: 12px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cv-section h3,
+.cv-section h4 {
+  margin: 0;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.cv-section h3 {
+  font-size: var(--cv-h1);
+  color: var(--color-ink-2);
+}
+
+.cv-section h4 {
+  margin-top: 10px;
+  font-size: var(--cv-h2);
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+.cv-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.cv-field {
+  grid-column: span 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--cv-meta);
+  color: var(--color-muted);
+  min-width: 0;
+}
+
+.cv-field input,
+.cv-field textarea,
+.cv-field select {
+  width: 100%;
+  padding: 6px 8px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  outline: none;
+  resize: vertical;
+}
+
+.cv-field input:focus,
+.cv-field textarea:focus {
+  border-color: var(--color-focus);
+}
+
+.cv-field-block {
+  grid-column: span 2;
+}
+
+.cv-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cv-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-size: 11.5px;
+}
+
+.cv-rule {
+  display: grid;
+  grid-template-columns: 2fr 1fr 3fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+  padding: 8px;
+  border: var(--rule-hair) dashed var(--color-rule);
+  border-radius: var(--radius-part);
+}
+
+.cv-rule .cv-field {
+  grid-column: auto;
+}
+
+.cv-btn {
+  min-height: 28px;
+  padding: 0 11px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cv-btn-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.cv-hint {
+  margin: 0;
+  font-size: var(--cv-meta);
+  color: var(--color-muted);
+}
+
+@media (max-width: 900px) {
+  .cv-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cv-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .cv-nav-group {
+    display: none;
+  }
+
+  .cv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cv-field,
+  .cv-field-block {
+    grid-column: span 1;
+  }
+
+  .cv-rule {
+    grid-template-columns: 1fr;
+  }
+}

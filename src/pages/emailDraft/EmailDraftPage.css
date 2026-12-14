@@ -1,0 +1,43 @@
+.ed-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-paper);
+}
+
+.ed-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px var(--space-lg);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.ed-log {
+  flex: none;
+  max-height: 150px;
+  overflow: auto;
+  margin: 0 var(--space-lg) 8px;
+  padding: 8px 10px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+  font-family: var(--font-outlier);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.ed-foot-note {
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+
+.ed-stats {
+  margin-left: auto;
+  font-family: var(--font-outlier);
+  font-size: 10.5px;
+  color: var(--color-ink-2);
+}

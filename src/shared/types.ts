@@ -292,3 +292,273 @@ export interface DocRenameApi {
   abortFetch: () => Promise<void>
   showInFolder: (targetPath: string) => Promise<void>
 }
+
+export interface LocalPathPickResult {
+  canceled: boolean
+  path: string
+}
+
+export interface SpArchiveRow {
+  row: number
+  project: string
+  path: string
+  type: string
+  dest: string
+}
+
+export interface SpArchivePreview {
+  sheetName: string
+  headers: string[]
+  rows: SpArchiveRow[]
+}
+
+export interface SpArchiveOptions {
+  configPath?: string
+  excelPath: string
+  archiveBase: string
+  companyFolder: string
+  writeBack: boolean
+  enableArchive?: boolean
+  enableUpload?: boolean
+}
+
+export interface SpArchiveItemResult {
+  row: number
+  project: string
+  fileType: string
+  sourcePath: string
+  dest: string
+  status: string
+  uploadStatus: string
+}
+
+export interface SpArchiveStats {
+  archived: number
+  skipped: number
+  failed: number
+  noArchive: number
+  uploadPlanned: number
+  uploadSkipped: number
+}
+
+export interface SpArchiveRunResult {
+  items: SpArchiveItemResult[]
+  stats: SpArchiveStats
+  outputExcelPath: string
+  uploadPlan: Array<{ project: string; rows: number[]; files: string[] }>
+}
+
+export interface SpArchiveApi {
+  pickConfig: () => Promise<LocalPathPickResult>
+  loadConfig: (configPath: string) => Promise<ToolConfigResult>
+  pickExcel: () => Promise<LocalPathPickResult>
+  findTodaySummary: (folderPath: string) => Promise<LocalPathPickResult>
+  pickFolder: () => Promise<LocalPathPickResult>
+  preview: (excelPath: string) => Promise<SpArchivePreview>
+  run: (options: SpArchiveOptions) => Promise<SpArchiveRunResult>
+  showInFolder: (targetPath: string) => Promise<void>
+  onLog: (handler: (line: string) => void) => () => void
+}
+
+export interface EmailDraftOptions {
+  configPath?: string
+  trackingPath: string
+  lookupPath: string
+  todayFolder: string
+  outputDir: string
+  recursive: boolean
+  signatureName?: string
+  downloadTracking?: boolean
+  createOutlookDrafts?: boolean
+  exportEmlBackup?: boolean
+}
+
+export interface EmailDraftRecord {
+  recordNo: number
+  fileName: string
+  fullPath: string
+  modifiedAt: string
+  extension: string
+  fileType: string
+  role: string
+  matchKey: string
+  matchMode: string
+  matched: string
+  trackingRow: string
+  projectNo: string
+  ou: string
+  ra: string
+  raMail: string
+  ro: string
+  roMail: string
+  ram: string
+  ramMail: string
+  draftStatus: string
+  draftSubject: string
+  to: string
+  cc: string
+  body: string
+  attachmentCount: string
+  dateCheck: string
+  dateType: string
+  fileDate: string
+  trackingDate: string
+}
+
+export interface EmailDraftJob {
+  type: string
+  subject: string
+  to: string
+  cc: string
+  body: string
+  status: string
+  attachments: string[]
+  emlPath?: string
+}
+
+export interface EmailDraftRunResult {
+  records: EmailDraftRecord[]
+  jobs: EmailDraftJob[]
+  outputExcelPath: string
+  emlFiles: string[]
+  warnings: string[]
+  stats: { records: number; jobs: number; created: number; skipped: number }
+}
+
+export interface EmailDraftApi {
+  pickConfig: () => Promise<LocalPathPickResult>
+  loadConfig: (configPath: string) => Promise<ToolConfigResult>
+  pickExcel: () => Promise<LocalPathPickResult>
+  pickFolder: () => Promise<LocalPathPickResult>
+  run: (options: EmailDraftOptions) => Promise<EmailDraftRunResult>
+  showInFolder: (targetPath: string) => Promise<void>
+  onLog: (handler: (line: string) => void) => () => void
+}
+
+export interface ToolUserProfile {
+  username: string
+  submissionTrackerPath: string
+  approvalTrackerPath: string
+  peopleMappingPath: string
+  todayFileFolder: string
+  chromeDownloadDir: string
+  archiveBasePrefix: string
+  archiveCompanyFolder: string
+  signatureName: string
+  signatureHtml: string
+  emailTemplates: Record<string, string>
+  chromeExecutable: string
+  chromeUserDataFolder: string
+}
+
+export interface ToolConfigResult {
+  configPath: string
+  username: string
+  profile: ToolUserProfile
+  raProcessProjectUrl: string
+  raProcessTrackingUrl: string
+}
+
+export interface RaProcessColumns {
+  project: string
+  path: string
+  type: string
+  upload: string
+  dest: string
+  archive: string
+  exec: string
+  tracking: {
+    ou: number
+    ra: number
+    accept: number
+    reviewDate: number
+    preReview: number
+    correctionPairs: Array<[number, number]>
+    correctionNames?: string[]
+    acceptDateKeywords?: string[]
+    projectNoKeywords?: string[]
+  }
+  lookup: {
+    ouSheet: string
+    ouKey: string
+    ouValues: string[]
+    raSheet: string
+    raKey: string
+    raValues: string[]
+  }
+}
+
+export interface RaClassificationRule {
+  type: string
+  role: 'receipt' | 'payment' | 'correction' | 'review' | 'preReview'
+  keywords: string[]
+  keyMode: 'firstN' | 'preReview'
+  keyLength?: number
+}
+
+export interface RaProcessSettings {
+  projectUrl: string
+  trackingUrl: string
+  archiveFolderMap: Record<string, string>
+  fiscalYearSuffix: string
+  columns: RaProcessColumns
+  classification: RaClassificationRule[]
+  summaryHeaders: string[]
+  trackingFileName: string
+  subjectPattern?: string
+  subjectCombinedPattern?: string
+  paymentSuffix?: string
+  matchModeLabels?: { acceptance?: string; correction?: string }
+  dateLabels?: {
+    receipt?: string
+    review?: string
+    preReview?: string
+    correctionFallback?: string
+  }
+  summaryFilePattern: string
+  outputFilePattern: string
+}
+
+export interface AppSensitiveSettings {
+  username?: string
+  legacyConfig?: LegacyConfigShape
+  raProcess?: RaProcessSettings
+}
+
+export interface LegacyUserProfileConfig {
+  submission_tracker_path?: string
+  approval_tracker_path?: string
+  people_mapping_path?: string
+  today_file_folder?: string
+  chrome_download_dir?: string
+  archive_base_prefix?: string
+  archive_company_folder?: string
+  signature_name?: string
+  signature_html_default?: string
+  email_templates?: Record<string, string>
+  [key: string]: unknown
+}
+
+export interface LegacyConfigShape {
+  site?: Record<string, unknown>
+  keywords?: string[]
+  user_profiles?: Record<string, LegacyUserProfileConfig>
+  [key: string]: unknown
+}
+
+export interface SensitiveSettingsResult {
+  storagePath: string
+  settings: AppSensitiveSettings
+  profiles: string[]
+}
+
+export interface SettingsApi {
+  get: () => Promise<SensitiveSettingsResult>
+  save: (settings: AppSensitiveSettings) => Promise<SensitiveSettingsResult>
+  pickJson: () => Promise<LocalPathPickResult>
+  importFile: (
+    kind: 'legacy' | 'raProcess' | 'all',
+    filePath: string,
+  ) => Promise<SensitiveSettingsResult>
+  exportFile: () => Promise<LocalPathPickResult>
+}

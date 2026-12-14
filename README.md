@@ -5,7 +5,7 @@
 
 基于 Electron 的个人桌面工具箱：左侧工具轨切换不同小工具，右侧是当前工具的工作区。每个工具独立演进，持续扩展。
 
-当前首个模块为「文书重命名」：递归扫描文件夹中的 PDF / Word，识别 NMPA 医疗器械文书类型并自动提取受理号、注册证号、产品名称、日期等字段，按标准规则重命名，可检查二维码并导出 Excel 报告。虚拟打印工具继续保留：批量处理 PDF、水印清理与逐文件检测报告。
+当前首个模块为「文书重命名」：递归扫描文件夹中的 PDF / Word，按可配置规则识别文档类型、提取字段并自动重命名，可检查二维码并导出 Excel 报告。虚拟打印工具继续保留：批量处理 PDF、水印清理与逐文件检测报告。
 
 ![界面截图](docs/screenshot.png)
 
@@ -15,7 +15,10 @@
 
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| 文书重命名 | 可用 | NMPA 医疗器械文书自动识别并重命名（PDF / Word） |
+| 文书重命名 | 可用 | 文档类型识别、字段提取与标准命名（PDF / Word） |
+| SP 存档 | 可用 | 汇总 Excel 驱动的本地存档与浏览器自动化上传 |
+| 邮件草稿 | 可用 | 本地业务表匹配、联系人填充与 Outlook 草稿生成 |
+| 应用配置 | 可用 | 运行时导入并保存敏感配置，不写入源码 |
 | 虚拟打印工具 | 可用 | 批量 PDF 虚拟打印 / 水印清理 |
 | 水印文件虚拟打印 | 待开放 | — |
 | 密文 | 待开放 | — |
@@ -138,6 +141,7 @@ electron/
   main.ts                 窗口、单实例、IPC、pdfview:// 协议
   preload.ts              contextBridge 白名单 API
   docRename/              文书重命名：文件夹扫描、重命名、Excel 报告、二维码页面抓取
+  localTools/              SP 存档 + 邮件草稿：Excel、Playwright Chrome、Outlook COM
   pdf/processor.ts         虚拟打印：水印检测、签名清理、签章拍平
   pdf/watermark.ts         自动打水印：可编辑标注 / 固化图片、页码范围
 src/
@@ -147,6 +151,8 @@ src/
     docRename/            文书重命名：类型识别、字段提取、命名规则、二维码检查
       components/         工具栏、结果表、处理日志
       lib/                PDF/Word 解析、文本规则、日期、二维码、命名配置
+    spArchive/            SP 存档：汇总预览、归档结果、上传状态
+    emailDraft/           邮件草稿：文件匹配、联系人匹配、Outlook 草稿
     virtualPrint/         虚拟打印：页面、预览、台账、历史通知
       components/         RunReport / HistoryPanel / NotificationBar
     autoRename/           规则重命名

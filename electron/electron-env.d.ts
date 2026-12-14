@@ -25,4 +25,7 @@ declare namespace NodeJS {
 interface Window {
   pdfApi: import('../src/shared/types').PdfApi
   docRenameApi: import('../src/shared/types').DocRenameApi
+  spArchiveApi: import('../src/shared/types').SpArchiveApi
+  emailDraftApi: import('../src/shared/types').EmailDraftApi
+  settingsApi: import('../src/shared/types').SettingsApi
 }

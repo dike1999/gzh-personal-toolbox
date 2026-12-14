@@ -1,5 +1,8 @@
 export type ToolId =
   | 'doc-rename'
+  | 'sp-archive'
+  | 'email-draft'
+  | 'app-config'
   | 'virtual-print'
   | 'watermark-print'
   | 'ciphertext'
@@ -13,6 +16,9 @@ export interface ToolDefinition {
 
 export const TOOLS: ToolDefinition[] = [
   { id: 'doc-rename', name: '文书重命名' },
+  { id: 'sp-archive', name: 'SP 存档' },
+  { id: 'email-draft', name: '邮件草稿' },
+  { id: 'app-config', name: '应用配置' },
   { id: 'virtual-print', name: '虚拟打印工具' },
   { id: 'watermark-print', name: '水印文件虚拟打印' },
   { id: 'ciphertext', name: '密文' },

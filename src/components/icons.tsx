@@ -138,6 +138,46 @@ export function DocumentRenameIcon() {
   )
 }
 
+export function ArchiveBoxIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 8.5h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
+      <path d="M6.5 8.5v-4h11v4" />
+      <path d="M4 12.5h16" />
+    </svg>
+  )
+}
+
+export function MailDraftIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="5" width="17" height="12" rx="2" />
+      <path d="m4 6 8 6 8-6" />
+      <path d="M7 20.5h10" />
+    </svg>
+  )
+}
+
 export function WatermarkIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

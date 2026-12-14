@@ -30,6 +30,7 @@ tests
 build/icon.iconset
 build/icon-source.png
 repo/
+/config.json
 
 AGENTS.md
 CLAUDE.md

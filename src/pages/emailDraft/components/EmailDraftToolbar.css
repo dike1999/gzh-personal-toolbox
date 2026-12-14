@@ -1,0 +1,91 @@
+.ed-header {
+  flex: none;
+  padding: 10px var(--space-lg);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  display: grid;
+  gap: 8px;
+}
+
+.ed-banner {
+  padding: 6px 10px;
+  border-radius: var(--radius-part);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 11.5px;
+}
+
+.ed-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+
+.ed-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ed-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-outlier);
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+
+.ed-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ed-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--color-muted);
+}
+
+.ed-options input[type='text'] {
+  height: 27px;
+  width: 150px;
+  padding: 0 8px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+}
+
+.ed-check input {
+  accent-color: var(--color-accent);
+}
+
+.ed-btn {
+  min-height: 28px;
+  padding: 0 11px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ed-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ed-btn-primary {
+  margin-left: auto;
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}

@@ -11,6 +11,10 @@ import { useVirtualPrint } from './pages/virtualPrint/useVirtualPrint'
 import AutoRenamePage from './pages/autoRename/AutoRenamePage'
 import AutoWatermarkPage from './pages/autoWatermark/AutoWatermarkPage'
 import DocRenamePage from './pages/docRename/DocRenamePage'
+import SpArchivePage from './pages/spArchive/SpArchivePage'
+import EmailDraftPage from './pages/emailDraft/EmailDraftPage'
+import AppConfigPage from './pages/appConfig/AppConfigPage'
+import { useAppConfig } from './pages/appConfig/useAppConfig'
 
 function App() {
   const [activeToolId, setActiveToolId] = useState<ToolId>('virtual-print')
@@ -20,7 +24,10 @@ function App() {
       const saved = raw ? (JSON.parse(raw) as ToolId[]) : []
       const known = TOOLS.map((tool) => tool.id)
       const valid = saved.filter((id, index) => known.includes(id) && saved.indexOf(id) === index)
-      const ordered: ToolId[] = valid.includes('doc-rename') ? valid : ['doc-rename', ...valid]
+      const preferred: ToolId[] = ['doc-rename', 'sp-archive', 'email-draft', 'app-config']
+      const ordered: ToolId[] = preferred.every((id) => valid.includes(id))
+        ? valid
+        : [...preferred, ...valid.filter((id) => !preferred.includes(id))]
       return [...ordered, ...known.filter((id) => !ordered.includes(id))]
     } catch {
       return TOOLS.map((tool) => tool.id)
@@ -39,6 +46,7 @@ function App() {
     () => localStorage.getItem('toolbox.railCollapsed') === '1',
   )
   const virtualPrint = useVirtualPrint()
+  const appConfig = useAppConfig()
 
   const orderedTools = toolOrder
     .map((id) => TOOLS.find((tool) => tool.id === id))
@@ -95,6 +103,12 @@ function App() {
       <main className="workspace">
         {activeTool.id === 'doc-rename' ? (
           <DocRenamePage />
+        ) : activeTool.id === 'sp-archive' ? (
+          <SpArchivePage />
+        ) : activeTool.id === 'email-draft' ? (
+          <EmailDraftPage />
+        ) : activeTool.id === 'app-config' ? (
+          <AppConfigPage model={appConfig} />
         ) : activeTool.id === 'auto-rename' ? (
           <AutoRenamePage />
         ) : activeTool.id === 'auto-watermark' ? (

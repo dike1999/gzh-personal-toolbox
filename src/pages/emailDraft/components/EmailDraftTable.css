@@ -1,0 +1,99 @@
+.ed-table-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ed-table-head {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  padding: 8px var(--space-lg) 6px;
+  font-size: 12px;
+  color: var(--color-ink-2);
+}
+
+.ed-error,
+.ed-warnings {
+  margin: 0 var(--space-lg) 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-part);
+  font-size: 11.5px;
+}
+
+.ed-error {
+  background: oklch(94% 0.03 27);
+  color: var(--color-error);
+}
+
+.ed-warnings {
+  background: oklch(95% 0.04 85);
+  color: oklch(45% 0.08 70);
+}
+
+.ed-table-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0 var(--space-lg);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+}
+
+.ed-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ed-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 7px 10px;
+  background: var(--color-paper-2);
+  color: var(--color-muted);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.ed-table td {
+  padding: 7px 10px;
+  border-bottom: var(--rule-hair) solid var(--color-rule-2);
+  color: var(--color-ink-2);
+}
+
+.ed-table tbody tr:hover {
+  background: var(--color-paper-2);
+}
+
+.ed-cell-name {
+  max-width: 300px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-ink);
+}
+
+.ed-cell-mail {
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ed-empty {
+  padding: 48px 10px !important;
+  text-align: center;
+  color: var(--color-muted);
+}
+
+.ed-link {
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  cursor: pointer;
+}

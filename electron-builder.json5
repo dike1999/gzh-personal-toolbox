@@ -9,7 +9,9 @@
   },
   "files": [
     "dist",
-    "dist-electron"
+    "dist-electron",
+    "build/icon.png",
+    "node_modules/playwright-core/**/*"
   ],
   "mac": {
     "icon": "build/icon.icns",

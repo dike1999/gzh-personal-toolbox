@@ -18,6 +18,8 @@ import type {
 } from '../src/shared/types'
 import { runWatermarkBatch } from './pdf/watermark'
 import { registerDocRenameIpc } from './docRename'
+import { registerLocalToolsIpc } from './localTools'
+import { registerAppConfigIpc } from './appConfig'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -27,6 +29,8 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 registerDocRenameIpc()
+registerLocalToolsIpc()
+registerAppConfigIpc()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
