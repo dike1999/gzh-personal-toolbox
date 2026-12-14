@@ -258,10 +258,15 @@ function columnBounds(
   lines: number[],
   fallback: { left: number; right: number },
 ): Box | null {
-  const leftCandidates = lines.filter((x) => x <= header.x0 + 1)
-  const rightCandidates = lines.filter((x) => x >= header.x1 - 1)
-  const left = leftCandidates.length ? Math.max(...leftCandidates) : fallback.left
-  const right = rightCandidates.length ? Math.min(...rightCandidates) : fallback.right
+  const reach = 30
+  const leftCandidates = lines.filter(
+    (x) => x <= header.x0 + 1 && x >= header.x0 - reach,
+  )
+  const rightCandidates = lines.filter(
+    (x) => x >= header.x1 - 1 && x <= header.x1 + reach,
+  )
+  const left = leftCandidates.length ? Math.min(...leftCandidates) : fallback.left
+  const right = rightCandidates.length ? Math.max(...rightCandidates) : fallback.right
   return right > left
     ? { x0: left, x1: right, y0: header.y0, y1: header.y1 }
     : null
@@ -603,7 +608,7 @@ async function processPage(
   )
   const boxes: Box[] = []
   if (options.standardColumn) {
-    const padding = Math.min(16, (standardColumn.x1 - standardColumn.x0) * 0.15)
+    const padding = Math.min(12, (standardColumn.x1 - standardColumn.x0) * 0.12)
     boxes.push({
       x0: standardColumn.x0 + padding,
       y0: standardHeader.y1 + padding,
