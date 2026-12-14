@@ -28,8 +28,6 @@ protocol.registerSchemesAsPrivileged([
   },
 ])
 
-app.setName('虚拟打印')
-
 registerDocRenameIpc()
 registerLocalToolsIpc()
 registerAppConfigIpc()
@@ -50,7 +48,7 @@ let win: BrowserWindow | null = null
 
 function createWindow() {
   win = new BrowserWindow({
-    title: '虚拟打印',
+    title: 'GZH · 个人工具箱',
     icon: path.join(process.env.APP_ROOT, 'build', 'icon.png'),
     width: 1180,
     height: 820,

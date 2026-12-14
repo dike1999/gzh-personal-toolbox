@@ -1,0 +1,471 @@
+.tool-rail {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-md) var(--space-md) var(--space-sm);
+  background: var(--color-paper-2);
+  border-right: var(--rule-hair) solid var(--color-rule);
+}
+
+.tool-rail.is-collapsed {
+  padding: 10px 0;
+}
+
+.tool-rail.is-collapsed .rail-brand {
+  justify-content: center;
+  padding: 0 0 10px;
+}
+
+.rail-expand-inline {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-part);
+  background: transparent;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.rail-expand-inline:hover {
+  background: var(--color-paper-2);
+  color: var(--color-accent);
+}
+
+.rail-brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 4px 6px var(--space-md);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.rail-collapse {
+  flex: none;
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: var(--rule-hair) solid transparent;
+  border-radius: var(--radius-part);
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.rail-collapse:hover {
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+}
+
+.rail-mark {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: var(--rule-hair) solid color-mix(in oklab, var(--color-accent) 42%, var(--color-rule));
+  border-radius: var(--radius-part);
+  background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+  color: var(--color-accent);
+}
+
+.rail-name {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  letter-spacing: var(--tracking-display);
+  color: var(--color-ink);
+}
+
+.rail-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  margin-top: 10px;
+  padding: 0 9px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: color-mix(in oklab, var(--color-paper) 72%, transparent);
+  color: var(--color-muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+.rail-command:hover {
+  border-color: color-mix(in oklab, var(--color-accent) 36%, var(--color-rule));
+  background: var(--color-paper-3);
+  color: var(--color-ink-2);
+}
+
+.rail-command-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.rail-command kbd {
+  flex: none;
+  padding: 1px 5px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 5px;
+  background: var(--color-paper-2);
+  font-family: var(--font-outlier);
+  font-size: 9px;
+}
+
+.tool-rail.is-collapsed .rail-command {
+  justify-content: center;
+  padding: 0;
+}
+
+.tool-rail.is-collapsed .rail-command-label,
+.tool-rail.is-collapsed .rail-command kbd {
+  display: none;
+}
+
+.tool-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-sm);
+}
+
+.tool-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-left: 0;
+  border-bottom: 0;
+  border-radius: var(--radius-part);
+  background: transparent;
+  color: var(--color-muted);
+  text-align: left;
+  cursor: grab;
+  animation: nav-enter var(--dur-slow) var(--ease-spring) both;
+  animation-delay: calc(var(--nav-index, 0) * 18ms);
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-spring);
+}
+
+.tool-entry::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 2px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  opacity: 0;
+  transform: translateY(-50%) scaleY(0.4);
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-spring);
+}
+
+.tool-entry.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.tool-entry.is-drop-target {
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+
+.tool-entry:hover:not(:disabled) {
+  background: var(--color-paper-3);
+  color: var(--color-ink-2);
+  transform: translateX(2px);
+}
+
+.tool-entry.is-active {
+  background: color-mix(in oklab, var(--color-accent) 9%, var(--color-paper-3));
+  color: var(--color-ink);
+}
+
+.tool-entry.is-active::before {
+  opacity: 1;
+  transform: translateY(-50%) scaleY(1);
+}
+
+.tool-entry:disabled {
+  color: var(--color-rule-2);
+  cursor: default;
+}
+
+.tool-entry-index {
+  display: none;
+}
+
+.tool-entry-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.tool-entry-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted);
+}
+
+.tool-entry.is-active .tool-entry-icon {
+  color: var(--color-accent);
+}
+
+.tool-rail.is-collapsed .tool-entry {
+  justify-content: center;
+  padding: 0;
+  border-left-width: 0;
+}
+
+.tool-rail.is-collapsed .tool-entry.is-active {
+  background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+}
+
+.tool-rail.is-collapsed .tool-entry::before {
+  display: none;
+}
+
+.tool-rail.is-collapsed .tool-entry-index,
+.tool-rail.is-collapsed .tool-entry-name,
+.tool-rail.is-collapsed .tool-entry-state {
+  display: none;
+}
+
+.tool-entry-state {
+  flex: none;
+  font-family: var(--font-outlier);
+  font-size: 9.5px;
+  color: var(--color-rule-2);
+}
+
+.rail-live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+  padding: 10px 9px;
+  color: var(--color-muted);
+  font-size: 10.5px;
+}
+
+.rail-live-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-ok);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-ok) 16%, transparent);
+}
+
+.rail-live-state {
+  margin-left: auto;
+  font-family: var(--font-outlier);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: color-mix(in oklab, var(--color-ok) 72%, var(--color-muted));
+}
+
+.tool-rail.is-collapsed .rail-live {
+  display: none;
+}
+
+.settings-wrap {
+  position: relative;
+  flex: none;
+  width: 100%;
+  margin-top: var(--space-sm);
+}
+
+.tool-rail.is-collapsed .settings-trigger {
+  justify-content: center;
+  padding: 10px 0;
+}
+
+.tool-rail.is-collapsed .settings-label {
+  display: none;
+}
+
+.settings-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-part);
+  background: transparent;
+  color: var(--color-muted);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.settings-trigger:hover,
+.settings-trigger.is-open {
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+}
+
+.settings-icon {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  flex: none;
+}
+
+:root[data-theme="dark"] .settings-icon {
+  filter: invert(1);
+}
+
+.settings-menu {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  z-index: var(--z-dropdown);
+  width: 208px;
+  padding: 4px;
+  border: 0;
+  border-bottom: 8px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--color-float);
+  background-clip: padding-box;
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+}
+
+.settings-theme {
+  position: relative;
+}
+
+.settings-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-part);
+  background: transparent;
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+.settings-row:hover {
+  background: var(--color-paper-3);
+}
+
+.settings-row-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-row-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--color-muted);
+}
+
+.settings-chevron {
+  width: 5px;
+  height: 5px;
+  border-top: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.settings-chevron.is-open {
+  transform: rotate(135deg);
+}
+
+.settings-sub {
+  position: absolute;
+  left: 100%;
+  bottom: 0;
+  z-index: var(--z-dropdown);
+  width: 136px;
+  padding: 4px;
+  border: 0;
+  border-left: 8px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--color-float);
+  background-clip: padding-box;
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+}
+
+.settings-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--radius-part);
+  background: transparent;
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.settings-option:hover {
+  background: var(--color-paper-3);
+}
+
+.settings-option.is-active {
+  color: var(--color-ink);
+}

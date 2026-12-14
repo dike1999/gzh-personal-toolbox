@@ -38,7 +38,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    document.title = '虚拟打印'
+    document.title = '虚拟打印工具'
   }, [])
 
   return (
