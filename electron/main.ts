@@ -17,9 +17,6 @@ import type {
   WatermarkResponse,
 } from '../src/shared/types'
 import { runWatermarkBatch } from './pdf/watermark'
-import { registerDocRenameIpc } from './docRename'
-import { registerLocalToolsIpc } from './localTools'
-import { registerAppConfigIpc } from './appConfig'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -28,9 +25,7 @@ protocol.registerSchemesAsPrivileged([
   },
 ])
 
-registerDocRenameIpc()
-registerLocalToolsIpc()
-registerAppConfigIpc()
+app.setName('虚拟打印')
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -48,7 +43,7 @@ let win: BrowserWindow | null = null
 
 function createWindow() {
   win = new BrowserWindow({
-    title: 'GZH · 个人工具箱',
+    title: '虚拟打印',
     icon: path.join(process.env.APP_ROOT, 'build', 'icon.png'),
     width: 1180,
     height: 820,

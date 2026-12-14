@@ -1,9 +1,9 @@
 // @see - https://www.electron.build/configuration/configuration
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
-  "appId": "com.dike.personal-toolbox",
+  "appId": "com.dike.virtual-print",
   "asar": true,
-  "productName": "GZH 个人工具箱",
+  "productName": "虚拟打印",
   "directories": {
     "output": "release/${version}"
   },

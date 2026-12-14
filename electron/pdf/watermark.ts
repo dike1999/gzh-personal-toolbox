@@ -267,8 +267,9 @@ function addWatermarkAnnotation(
       point.cy + bounds.height / 2,
     ],
     F: 4,
+    // NM 前缀为历史水印标识，保留以便清理旧版本打上的水印
     NM: PDFString.of(`gzh-watermark-${Date.now()}`),
-    T: PDFHexString.fromText('GZH Watermark'),
+    T: PDFHexString.fromText('虚拟打印水印'),
     Contents: PDFHexString.fromText(watermark.label || 'watermark'),
     AP: doc.context.obj({ N: appearance }),
   })
