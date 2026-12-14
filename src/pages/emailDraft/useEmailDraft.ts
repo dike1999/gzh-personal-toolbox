@@ -17,6 +17,8 @@ export interface EmailDraftModel {
   result: EmailDraftRunResult | null
   error: string
   logs: string[]
+  stage: string
+  stageError: boolean
   pickConfig: () => Promise<void>
   pickTracking: () => Promise<void>
   pickLookup: () => Promise<void>
@@ -48,8 +50,11 @@ export function useEmailDraft(): EmailDraftModel {
   const [result, setResult] = useState<EmailDraftRunResult | null>(null)
   const [error, setError] = useState('')
   const [logs, setLogs] = useState<string[]>([])
+  const [stage, setStage] = useState('')
+  const [stageError, setStageError] = useState(false)
 
   useEffect(() => window.emailDraftApi.onLog((line) => setLogs((prev) => [...prev, line])), [])
+  useEffect(() => window.emailDraftApi.onStage((next) => setStage(next)), [])
   useEffect(() => {
     window.emailDraftApi
       .loadConfig('')
@@ -92,6 +97,8 @@ export function useEmailDraft(): EmailDraftModel {
   async function run() {
     if (running || !configPath || !trackingPath || !lookupPath || !todayFolder || !outputDir) return
     setRunning(true)
+    setStage('download')
+    setStageError(false)
     setError('')
     setLogs([])
     try {
@@ -110,6 +117,7 @@ export function useEmailDraft(): EmailDraftModel {
         }),
       )
     } catch (runError) {
+      setStageError(true)
       setError((runError as Error).message)
     } finally {
       setRunning(false)
@@ -132,6 +140,8 @@ export function useEmailDraft(): EmailDraftModel {
     result,
     error,
     logs,
+    stage,
+    stageError,
     pickConfig,
     pickTracking: () => pickExcel(setTrackingPath),
     pickLookup: () => pickExcel(setLookupPath),

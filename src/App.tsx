@@ -15,6 +15,7 @@ import SpArchivePage from './pages/spArchive/SpArchivePage'
 import EmailDraftPage from './pages/emailDraft/EmailDraftPage'
 import AppConfigPage from './pages/appConfig/AppConfigPage'
 import { useAppConfig } from './pages/appConfig/useAppConfig'
+import CommandPalette from './components/CommandPalette'
 
 function App() {
   const [activeToolId, setActiveToolId] = useState<ToolId>('virtual-print')
@@ -45,6 +46,7 @@ function App() {
   const [railCollapsed, setRailCollapsed] = useState(
     () => localStorage.getItem('toolbox.railCollapsed') === '1',
   )
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const virtualPrint = useVirtualPrint()
   const appConfig = useAppConfig()
 
@@ -82,6 +84,18 @@ function App() {
     localStorage.setItem('toolbox.railCollapsed', railCollapsed ? '1' : '0')
   }, [railCollapsed])
 
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen((open) => !open)
+      }
+      if (event.key === 'Escape') setPaletteOpen(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
   return (
     <div className={`app-shell${railCollapsed ? ' is-rail-collapsed' : ''}`}>
       <ToolRail
@@ -98,6 +112,7 @@ function App() {
         onThemeChange={setTheme}
         onCollapse={() => setRailCollapsed(true)}
         onExpand={() => setRailCollapsed(false)}
+        onOpenPalette={() => setPaletteOpen(true)}
       />
 
       <main className="workspace">
@@ -123,6 +138,18 @@ function App() {
       {isVirtualPrint && <RunReport vm={virtualPrint} />}
       {isVirtualPrint && <HistoryPanel vm={virtualPrint} />}
       {isVirtualPrint && <NotificationBar vm={virtualPrint} />}
+
+      <CommandPalette
+        open={paletteOpen}
+        tools={orderedTools}
+        activeToolId={activeTool.id}
+        theme={theme}
+        railCollapsed={railCollapsed}
+        onClose={() => setPaletteOpen(false)}
+        onSelectTool={setActiveToolId}
+        onThemeChange={setTheme}
+        onToggleRail={() => setRailCollapsed((collapsed) => !collapsed)}
+      />
     </div>
   )
 }

@@ -72,6 +72,11 @@ const spArchiveApi: SpArchiveApi = {
     ipcRenderer.on('sp-archive:log', listener)
     return () => ipcRenderer.removeListener('sp-archive:log', listener)
   },
+  onStage: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, stage: string) => handler(stage)
+    ipcRenderer.on('sp-archive:stage', listener)
+    return () => ipcRenderer.removeListener('sp-archive:stage', listener)
+  },
 }
 
 const emailDraftApi: EmailDraftApi = {
@@ -85,6 +90,11 @@ const emailDraftApi: EmailDraftApi = {
     const listener = (_event: Electron.IpcRendererEvent, line: string) => handler(line)
     ipcRenderer.on('email-draft:log', listener)
     return () => ipcRenderer.removeListener('email-draft:log', listener)
+  },
+  onStage: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, stage: string) => handler(stage)
+    ipcRenderer.on('email-draft:stage', listener)
+    return () => ipcRenderer.removeListener('email-draft:stage', listener)
   },
 }
 

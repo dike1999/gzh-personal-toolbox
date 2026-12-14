@@ -3,13 +3,33 @@ import { useDocRename } from './useDocRename'
 import DocRenameToolbar from './components/DocRenameToolbar'
 import DocRenameTable from './components/DocRenameTable'
 import DocRenameLog from './components/DocRenameLog'
+import RunTimeline from '../../components/RunTimeline'
+
+const STAGES = ['读取文件', '解析文本', '识别类型', '匹配字段', '执行重命名']
 
 export default function DocRenamePage() {
   const model = useDocRename()
+  const stageIndex =
+    model.stage === 'done'
+      ? STAGES.length
+      : model.stage === 'qr'
+        ? 3
+        : ['read', 'extract', 'detect', 'fields', 'rename'].indexOf(model.stage)
 
   return (
     <div className="doc-rename-page">
       <DocRenameToolbar model={model} />
+
+      {(model.running || model.rows.length > 0) && (
+        <div className="doc-run-stage">
+          <RunTimeline
+            stages={STAGES}
+            activeIndex={Math.max(0, stageIndex)}
+            running={model.running}
+            error={model.stageError}
+          />
+        </div>
+      )}
 
       {model.running && (
         <div className="doc-progress">
@@ -31,6 +51,7 @@ export default function DocRenamePage() {
         rows={model.rows}
         running={model.running}
         current={model.progress.current}
+        onPickFolder={model.pickFolder}
       />
 
       <DocRenameLog

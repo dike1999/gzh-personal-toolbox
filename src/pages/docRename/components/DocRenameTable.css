@@ -74,9 +74,76 @@
 }
 
 .doc-table-empty td {
-  padding: 48px 10px;
-  text-align: center;
+  padding: 0;
+}
+
+.doc-diff {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.doc-diff-old {
+  max-width: 42%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--color-muted);
+  font-size: 11px;
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--color-muted) 48%, transparent);
+  opacity: 0.72;
+}
+
+.doc-diff-arrow {
+  flex: none;
+  color: var(--color-accent);
+  font-family: var(--font-outlier);
+  font-size: 10px;
+}
+
+.doc-diff-new {
+  position: relative;
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-ink);
+  animation: diff-reveal var(--dur-slow) var(--ease-out) both;
+}
+
+.doc-diff-new::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 100%;
+  height: var(--rule-hair);
+  background: var(--color-accent);
+  opacity: 0.55;
+  transform-origin: left center;
+  animation: diff-line 520ms var(--ease-out) 80ms both;
+}
+
+@keyframes diff-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes diff-line {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .doc-status {

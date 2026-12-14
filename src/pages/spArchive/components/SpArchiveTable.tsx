@@ -1,4 +1,5 @@
 import type { SpArchiveModel } from '../useSpArchive'
+import EmptyState from '../../../components/EmptyState'
 import './SpArchiveTable.css'
 
 export default function SpArchiveTable({ model }: { model: SpArchiveModel }) {
@@ -46,11 +47,21 @@ export default function SpArchiveTable({ model }: { model: SpArchiveModel }) {
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="sp-empty">选择汇总 Excel 后显示待处理行</td>
+                <td colSpan={7} className="sp-empty">
+                  <EmptyState
+                    title="等待选择汇总表"
+                    description="读取当天的汇总 Excel，预览待存档与待上传记录。"
+                    actionLabel="选择汇总 Excel"
+                    onAction={model.pickExcel}
+                  />
+                </td>
               </tr>
             ) : (
-              rows.map((row) => (
-                <tr key={`${row.row}-${row.project}`}>
+              rows.map((row, index) => (
+                <tr
+                  key={`${row.row}-${row.project}`}
+                  style={{ animationDelay: `${index * 10}ms` }}
+                >
                   <td>{row.row}</td>
                   <td>{row.project || '—'}</td>
                   <td>{row.type || '—'}</td>

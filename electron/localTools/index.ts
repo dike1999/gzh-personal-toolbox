@@ -131,6 +131,8 @@ export function registerLocalToolsIpc(): void {
       enableUpload: options.enableUpload !== false,
     }, (line) => {
       if (!event.sender.isDestroyed()) event.sender.send('sp-archive:log', line)
+    }, (stage) => {
+      if (!event.sender.isDestroyed()) event.sender.send('sp-archive:stage', stage)
     })
   })
 
@@ -149,6 +151,8 @@ export function registerLocalToolsIpc(): void {
       exportEmlBackup: options.exportEmlBackup === true,
     }, (line) => {
       if (!event.sender.isDestroyed()) event.sender.send('email-draft:log', line)
+    }, (stage) => {
+      if (!event.sender.isDestroyed()) event.sender.send('email-draft:stage', stage)
     })
   })
 

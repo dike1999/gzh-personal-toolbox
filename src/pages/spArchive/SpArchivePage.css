@@ -15,6 +15,12 @@
   border-top: var(--rule-hair) solid var(--color-rule);
 }
 
+.sp-run-stage {
+  flex: none;
+  padding: 0 var(--space-lg);
+  border-bottom: var(--rule-hair) solid var(--color-rule-2);
+}
+
 .sp-log {
   flex: none;
   max-height: 150px;

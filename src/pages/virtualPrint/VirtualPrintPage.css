@@ -501,12 +501,23 @@
 }
 
 .batch-progress-fill {
+  position: relative;
+  overflow: hidden;
   display: block;
   width: 100%;
   height: 100%;
   background: var(--color-accent);
   transform-origin: left center;
   transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.batch-progress-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, oklch(100% 0 0 / 0.6), transparent);
+  animation: progress-shine 1.3s var(--ease-in-out) infinite;
 }
 
 .batch-progress-name {

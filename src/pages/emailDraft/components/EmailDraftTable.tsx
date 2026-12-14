@@ -1,4 +1,5 @@
 import type { EmailDraftModel } from '../useEmailDraft'
+import EmptyState from '../../../components/EmptyState'
 import './EmailDraftTable.css'
 
 export default function EmailDraftTable({ model }: { model: EmailDraftModel }) {
@@ -34,12 +35,15 @@ export default function EmailDraftTable({ model }: { model: EmailDraftModel }) {
             {jobs.length === 0 ? (
               <tr>
                 <td colSpan={7} className="ed-empty">
-                  加载 config.json 后点击「执行并生成草稿」，草稿会写入 Outlook 草稿箱
+                  <EmptyState
+                    title="还没有生成草稿"
+                    description="完成应用配置后执行任务，受理/缴费会自动合并，结果会同步写入 Outlook 草稿箱。"
+                  />
                 </td>
               </tr>
             ) : (
               jobs.map((job, index) => (
-                <tr key={`${job.subject}-${index}`}>
+                <tr key={`${job.subject}-${index}`} style={{ animationDelay: `${index * 10}ms` }}>
                   <td>{job.type}</td>
                   <td className="ed-cell-name" title={job.subject}>{job.subject}</td>
                   <td className="ed-cell-mail" title={job.to}>{job.to || '—'}</td>

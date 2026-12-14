@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { ReactElement } from 'react'
+import type { CSSProperties, ReactElement } from 'react'
 import './ToolRail.css'
 import {
   ArchiveBoxIcon,
   DocumentRenameIcon,
-  GearIcon,
   LockIcon,
   MailDraftIcon,
   PanelIcon,
   PencilIcon,
   PrintIcon,
+  SearchIcon,
   StampIcon,
   ThemeIcon,
   ToolboxMark,
@@ -23,7 +23,7 @@ const TOOL_ICONS: Record<ToolId, () => ReactElement> = {
   'doc-rename': DocumentRenameIcon,
   'sp-archive': ArchiveBoxIcon,
   'email-draft': MailDraftIcon,
-  'app-config': GearIcon,
+  'app-config': () => <img className="settings-icon" src={settingIcon} alt="" />,
   'virtual-print': PrintIcon,
   'watermark-print': WatermarkIcon,
   ciphertext: LockIcon,
@@ -52,6 +52,7 @@ interface ToolRailProps {
   onThemeChange: (theme: ThemeName) => void
   onCollapse: () => void
   onExpand: () => void
+  onOpenPalette: () => void
 }
 
 export default function ToolRail({
@@ -65,6 +66,7 @@ export default function ToolRail({
   onThemeChange,
   onCollapse,
   onExpand,
+  onOpenPalette,
 }: ToolRailProps) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
@@ -126,6 +128,12 @@ export default function ToolRail({
         )}
       </div>
 
+      <button className="rail-command" onClick={onOpenPalette} title="打开命令面板">
+        <SearchIcon />
+        <span className="rail-command-label">搜索或跳转</span>
+        <kbd>⌘K</kbd>
+      </button>
+
       <nav className="tool-nav" aria-label="小工具列表">
         {tools.map((tool, index) => {
           const active = tool.id === activeToolId
@@ -143,6 +151,7 @@ export default function ToolRail({
               aria-current={active ? 'page' : undefined}
               aria-label={collapsed ? tool.name : undefined}
               title={collapsed ? tool.name : undefined}
+              style={{ '--nav-index': index } as CSSProperties}
               draggable={!disabled}
               onDragStart={(event) => {
                 setDraggingId(tool.id)
@@ -175,6 +184,12 @@ export default function ToolRail({
           )
         })}
       </nav>
+
+      <div className="rail-live">
+        <span className="rail-live-dot" />
+        <span>本地工作台</span>
+        <span className="rail-live-state">就绪</span>
+      </div>
 
       <div
         className="settings-wrap"

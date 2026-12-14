@@ -86,9 +86,7 @@
 }
 
 .ed-empty {
-  padding: 48px 10px !important;
-  text-align: center;
-  color: var(--color-muted);
+  padding: 0 !important;
 }
 
 .ed-link {

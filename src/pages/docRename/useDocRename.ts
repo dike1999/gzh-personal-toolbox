@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DocRenameFileInfo, DocRenameResult } from '../../shared/types'
-import { ProcessingCanceled, processSingleFile } from './lib/processor'
+import {
+  ProcessingCanceled,
+  processSingleFile,
+  type ProcessingStage,
+} from './lib/processor'
 import { terminateOcrWorker } from './lib/pdf'
 
 interface DocRenameOptions {
@@ -35,6 +39,8 @@ export interface DocRenameModel {
   logs: string[]
   running: boolean
   canceling: boolean
+  stage: ProcessingStage | 'done'
+  stageError: boolean
   progress: { done: number; total: number; current: string }
   options: DocRenameOptions
   lastReport: string
@@ -56,6 +62,8 @@ export function useDocRename(): DocRenameModel {
   const [logs, setLogs] = useState<string[]>([])
   const [running, setRunning] = useState(false)
   const [canceling, setCanceling] = useState(false)
+  const [stage, setStage] = useState<ProcessingStage | 'done'>('read')
+  const [stageError, setStageError] = useState(false)
   const [progress, setProgress] = useState({ done: 0, total: 0, current: '' })
   const [options, setOptions] = useState<DocRenameOptions>(loadOptions)
   const [lastReport, setLastReport] = useState('')
@@ -106,6 +114,7 @@ export function useDocRename(): DocRenameModel {
       renamedNames,
       log,
       shouldStop: () => cancelRef.current,
+      onStage: setStage,
     })
   }
 
@@ -117,6 +126,8 @@ export function useDocRename(): DocRenameModel {
     }
     cancelRef.current = false
     setCanceling(false)
+    setStage('read')
+    setStageError(false)
     setRunning(true)
     setRows([])
     setLastReport('')
@@ -131,6 +142,7 @@ export function useDocRename(): DocRenameModel {
     const techFolders = new Set<string>()
     let canceled = false
 
+    let failed = false
     try {
       for (let index = 0; index < files.length; index += 1) {
         if (cancelRef.current) {
@@ -193,6 +205,7 @@ export function useDocRename(): DocRenameModel {
         log(`处理已终止。已完成 ${results.length}/${files.length} 个文件`)
         log('已完成的处理结果仍可导出报告')
         setProgress({ done: results.length, total: files.length, current: '' })
+        setStage('done')
         return
       }
 
@@ -220,12 +233,16 @@ export function useDocRename(): DocRenameModel {
       log(`处理完成。成功: ${success}，失败: ${failed}`)
       log('如需导出处理报告，请点击“导出报告”按钮')
       setProgress({ done: results.length, total: files.length, current: '' })
+      setStage('done')
     } catch (error) {
+      failed = true
+      setStageError(true)
       log(`处理异常终止: ${(error as Error).message}`)
       setProgress({ done: results.length, total: files.length, current: '' })
     } finally {
       setRunning(false)
       setCanceling(false)
+      if (!failed) setStage('done')
     }
   }
 
@@ -260,6 +277,8 @@ export function useDocRename(): DocRenameModel {
     logs,
     running,
     canceling,
+    stage,
+    stageError,
     progress,
     options,
     lastReport,

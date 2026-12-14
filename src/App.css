@@ -3,56 +3,62 @@
 
 :root {
   color-scheme: dark;
-  --color-paper: #121612;
-  --color-paper-2: #181d18;
-  --color-paper-3: #0e120e;
-  --color-ink: #e8e4d8;
-  --color-ink-2: #c8c3b4;
-  --color-muted: #8d9187;
-  --color-rule: #2a312a;
-  --color-rule-2: #3b433a;
-  --color-accent: #c9a15e;
-  --color-accent-ink: #191307;
-  --color-accent-soft: #332b1c;
-  --color-focus: #c9a15e;
-  --color-ok: #8faf7e;
-  --color-ok-soft: #243024;
-  --color-bad: #c4685a;
-  --color-bad-soft: #33201c;
-  --color-float: #181d18;
+  --color-paper: #0b0c0e;
+  --color-paper-2: #121418;
+  --color-paper-3: #171a1f;
+  --color-ink: #f1f3f7;
+  --color-ink-2: #c4cad4;
+  --color-muted: #858d9b;
+  --color-rule: #242830;
+  --color-rule-2: #333944;
+  --color-accent: #6e7bff;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #1a1f35;
+  --color-focus: #8490ff;
+  --color-ok: #55d38b;
+  --color-ok-soft: #14261d;
+  --color-bad: #ff7a72;
+  --color-bad-soft: #2a1717;
+  --color-float: #171a20;
   --color-sheet: #ffffff;
-  --shadow-float: 0 16px 32px -22px rgba(0, 0, 0, 0.8);
-  --font-display: "Bricolage Grotesque", "PingFang SC", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "IBM Plex Sans", "PingFang SC", ui-sans-serif, system-ui, sans-serif;
-  --font-outlier: "IBM Plex Mono", ui-monospace, monospace;
-  --radius-card: 8px;
-  --radius-part: 3px;
-  --radius-pill: 3px;
-  --tracking-display: -0.02em;
-  --display-weight: 500;
+  --shadow-float: 0 20px 40px -24px rgba(0, 0, 0, 0.85);
+  --font-display: "SF Pro Display", "PingFang SC", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "SF Pro Text", "PingFang SC", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "SF Mono", "IBM Plex Mono", ui-monospace, monospace;
+  --radius-card: 14px;
+  --radius-part: 8px;
+  --radius-pill: 999px;
+  --tracking-display: -0.018em;
+  --display-weight: 600;
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 320ms;
+  --shadow-glow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 30%, transparent),
+    0 10px 30px -16px color-mix(in oklab, var(--color-accent) 46%, transparent);
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-paper: #fafafa;
-  --color-paper-2: #f4f4f5;
+  --color-paper: #f6f7f9;
+  --color-paper-2: #ffffff;
   --color-paper-3: #ffffff;
-  --color-ink: #1d1d1f;
-  --color-ink-2: #3a3a3c;
-  --color-muted: #86868b;
-  --color-rule: #e5e5e7;
-  --color-rule-2: #d2d2d7;
-  --color-accent: #1d1d1f;
+  --color-ink: #111318;
+  --color-ink-2: #363c47;
+  --color-muted: #6d7480;
+  --color-rule: #e2e5ea;
+  --color-rule-2: #d3d8e0;
+  --color-accent: #4f5bd5;
   --color-accent-ink: #ffffff;
-  --color-accent-soft: #ececee;
-  --color-focus: #0a84ff;
-  --color-ok: #1f7a36;
-  --color-ok-soft: #e8f5e9;
-  --color-bad: #c62828;
-  --color-bad-soft: #fdecea;
+  --color-accent-soft: #eceeff;
+  --color-focus: #5b6cff;
+  --color-ok: #0f7b4f;
+  --color-ok-soft: #e6f6ee;
+  --color-bad: #c7383f;
+  --color-bad-soft: #fdecee;
   --color-float: #ffffff;
   --color-sheet: #ffffff;
-  --shadow-float: 0 16px 32px -22px rgba(0, 0, 0, 0.18);
+  --shadow-float: 0 20px 40px -24px rgba(15, 20, 30, 0.22);
 }
 
 .app-shell {
@@ -60,7 +66,13 @@
   display: grid;
   grid-template-columns: 264px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
-  background: var(--color-paper);
+  background:
+    radial-gradient(
+      900px 480px at 12% -12%,
+      color-mix(in oklab, var(--color-accent) 7%, transparent),
+      transparent 68%
+    ),
+    var(--color-paper);
   color: var(--color-ink);
 }
 
@@ -81,6 +93,67 @@
   flex: 1;
   min-height: 0;
   background: var(--color-paper);
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nav-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes progress-shine {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(220%);
+  }
+}
+
+.workspace > * {
+  animation: page-enter var(--dur-slow) var(--ease-out) both;
+}
+
+tbody tr {
+  animation: row-enter 220ms var(--ease-out) both;
+}
+
+:is(.doc-btn-primary, .sp-btn-primary, .ed-btn-primary, .cfg-btn-primary, .cv-btn-primary):not(:disabled) {
+  transition:
+    box-shadow var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+:is(.doc-btn-primary, .sp-btn-primary, .ed-btn-primary, .cfg-btn-primary, .cv-btn-primary):not(:disabled):hover {
+  box-shadow: var(--shadow-glow);
 }
 
 .icon-btn {
