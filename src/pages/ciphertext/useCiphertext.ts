@@ -53,7 +53,7 @@ export function useCiphertext(): CiphertextModel {
   const [standardColumn, setStandardColumn] = useState(true)
   const [resultNumbers, setResultNumbers] = useState(true)
   const [ocr, setOcr] = useState(true)
-  const [ratio, setRatio] = useState(2 / 3)
+  const [ratio, setRatio] = useState(0.6)
   const [outputSuffix, setOutputSuffix] = useState('-遮盖版')
   const [startPage, setStartPage] = useState(0)
   const [endPage, setEndPage] = useState(0)

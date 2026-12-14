@@ -55,6 +55,7 @@ export default function CiphertextPlanPanel({ model }: { model: CiphertextModel 
           >
             <option value={String(1 / 3)}>三分之一</option>
             <option value="0.5">二分之一</option>
+            <option value="0.6">五分之三（居中）</option>
             <option value={String(2 / 3)}>三分之二</option>
           </select>
         </label>

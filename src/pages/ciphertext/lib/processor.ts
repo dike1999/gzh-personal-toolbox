@@ -372,7 +372,15 @@ function isFrontMatter(text: string): boolean {
 
 function isSamplePage(text: string): boolean {
   const value = cleanText(text)
-  return ['样品图片', '样品照片', '附件照片', '样品像片', '照片附页', '检验报告照片'].some((keyword) =>
+  return [
+    '样品图片',
+    '样品照片',
+    '附件照片',
+    '样品像片',
+    '照片附页',
+    '检验报告照片',
+    '照片和说明',
+  ].some((keyword) =>
     value.includes(keyword),
   )
 }
@@ -408,11 +416,24 @@ function ratioBoxes(
   lines: TextBox[],
 ): { boxes: Box[]; keepBoxes: Box[] } {
   const viewport = page.getViewport({ scale: 1 })
-  const margin = viewport.width * 0.05
-  const bandWidth = (viewport.width - margin * 2) * ratio
-  const top = viewport.height * 0.11
-  const bottom = viewport.height * 0.93
-  const x0 = lines.length ? margin : (viewport.width - bandWidth) / 2
+  const bodyLines = lines.filter(
+    (line) => line.y0 > viewport.height * 0.08 && line.y1 < viewport.height * 0.92,
+  )
+  const textLeft = bodyLines.length
+    ? Math.min(...bodyLines.map((line) => line.x0))
+    : viewport.width * 0.08
+  const textRight = bodyLines.length
+    ? Math.max(...bodyLines.map((line) => line.x1))
+    : viewport.width * 0.92
+  const textWidth = Math.max(40, textRight - textLeft)
+  const bandWidth = textWidth * ratio
+  const x0 = textLeft + (textWidth - bandWidth) / 2
+  const top = bodyLines.length
+    ? Math.max(viewport.height * 0.1, Math.min(...bodyLines.map((line) => line.y0)) - 4)
+    : viewport.height * 0.12
+  const bottom = bodyLines.length
+    ? Math.min(viewport.height * 0.92, Math.max(...bodyLines.map((line) => line.y1)) + 4)
+    : viewport.height * 0.88
   const keepBoxes = lines
     .filter(isPreservedLine)
     .map((line) => ({
@@ -582,7 +603,7 @@ async function processPage(
   )
   const boxes: Box[] = []
   if (options.standardColumn) {
-    const padding = Math.min(12, (standardColumn.x1 - standardColumn.x0) * 0.12)
+    const padding = Math.min(16, (standardColumn.x1 - standardColumn.x0) * 0.15)
     boxes.push({
       x0: standardColumn.x0 + padding,
       y0: standardHeader.y1 + padding,
