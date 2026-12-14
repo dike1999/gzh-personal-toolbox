@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  CiphertextApi,
   DocRenameApi,
   EmailDraftApi,
   PdfApi,
@@ -9,6 +10,19 @@ import type {
   SpArchiveApi,
   SettingsApi,
 } from '../src/shared/types'
+
+const ciphertextApi: CiphertextApi = {
+  pickFiles: () => ipcRenderer.invoke('ciphertext:pick-files'),
+  pickFolder: () => ipcRenderer.invoke('ciphertext:pick-folder'),
+  listPdfs: (folderPath) => ipcRenderer.invoke('ciphertext:list-pdfs', folderPath),
+  readFile: (filePath) => ipcRenderer.invoke('ciphertext:read-file', filePath),
+  readOcrAsset: (name) => ipcRenderer.invoke('ciphertext:read-ocr-asset', name),
+  assemble: (sourcePath, pages) =>
+    ipcRenderer.invoke('ciphertext:assemble', sourcePath, pages),
+  showInFolder: (targetPath) => ipcRenderer.invoke('ciphertext:show-in-folder', targetPath),
+}
+
+contextBridge.exposeInMainWorld('ciphertextApi', ciphertextApi)
 
 const pdfApi: PdfApi = {
   pickFiles: () => ipcRenderer.invoke('pdf:pick-files'),
@@ -42,6 +56,7 @@ const pdfApi: PdfApi = {
 contextBridge.exposeInMainWorld('pdfApi', pdfApi)
 
 const docRenameApi: DocRenameApi = {
+  pickFiles: () => ipcRenderer.invoke('doc-rename:pick-files'),
   pickFolder: () => ipcRenderer.invoke('doc-rename:pick-folder'),
   readFile: (targetPath) => ipcRenderer.invoke('doc-rename:read-file', targetPath),
   rename: (targets) => ipcRenderer.invoke('doc-rename:rename', targets),

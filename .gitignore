@@ -31,6 +31,9 @@ build/icon.iconset
 build/icon-source.png
 repo/
 /config.json
+/public/ocr
+/public/ort
+/src/assets/ort
 
 AGENTS.md
 CLAUDE.md

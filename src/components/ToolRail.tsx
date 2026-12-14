@@ -13,7 +13,6 @@ import {
   StampIcon,
   ThemeIcon,
   ToolboxMark,
-  WatermarkIcon,
 } from './icons'
 import settingIcon from '../assets/setting.png'
 import type { ThemeName, ToolDefinition, ToolId } from '../shared/tools'
@@ -25,7 +24,6 @@ const TOOL_ICONS: Record<ToolId, () => ReactElement> = {
   'email-draft': MailDraftIcon,
   'app-config': () => <img className="settings-icon" src={settingIcon} alt="" />,
   'virtual-print': PrintIcon,
-  'watermark-print': WatermarkIcon,
   ciphertext: LockIcon,
   'auto-rename': PencilIcon,
   'auto-watermark': StampIcon,
@@ -39,6 +37,7 @@ const AVAILABLE_TOOLS: ToolId[] = [
   'virtual-print',
   'auto-rename',
   'auto-watermark',
+  'ciphertext',
 ]
 
 interface ToolRailProps {

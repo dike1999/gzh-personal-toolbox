@@ -28,4 +28,5 @@ interface Window {
   spArchiveApi: import('../src/shared/types').SpArchiveApi
   emailDraftApi: import('../src/shared/types').EmailDraftApi
   settingsApi: import('../src/shared/types').SettingsApi
+  ciphertextApi: import('../src/shared/types').CiphertextApi
 }

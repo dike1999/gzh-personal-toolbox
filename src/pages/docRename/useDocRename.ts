@@ -45,6 +45,7 @@ export interface DocRenameModel {
   options: DocRenameOptions
   lastReport: string
   reportError: string
+  pickFiles: () => Promise<void>
   pickFolder: () => Promise<void>
   start: (checkQr: boolean) => Promise<void>
   stop: () => void
@@ -91,14 +92,28 @@ export function useDocRename(): DocRenameModel {
     if (running) return
     const picked = await window.docRenameApi.pickFolder()
     if (picked.canceled) return
+    applySelection(picked, `已选择文件夹: ${picked.folderPath}`)
+  }
+
+  async function pickFiles() {
+    if (running) return
+    const picked = await window.docRenameApi.pickFiles()
+    if (picked.canceled) return
+    applySelection(picked, `已选择 ${picked.files.length} 个文件`)
+  }
+
+  function applySelection(
+    picked: { folderPath: string; files: DocRenameFileInfo[] },
+    message: string,
+  ) {
     setFolderPath(picked.folderPath)
     setFiles(picked.files)
     setRows([])
     setLastReport('')
     setReportError('')
     setLogs([])
-    log(`已选择文件夹: ${picked.folderPath}`)
-    log(`共找到 ${picked.files.length} 个 PDF / Word 文件`)
+    log(message)
+    log(`共 ${picked.files.length} 个 PDF / Word 文件待处理`)
   }
 
   async function runOne(
@@ -283,6 +298,7 @@ export function useDocRename(): DocRenameModel {
     options,
     lastReport,
     reportError,
+    pickFiles,
     pickFolder,
     start,
     stop,

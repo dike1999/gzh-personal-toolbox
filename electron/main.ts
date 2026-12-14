@@ -20,6 +20,7 @@ import { runWatermarkBatch } from './pdf/watermark'
 import { registerDocRenameIpc } from './docRename'
 import { registerLocalToolsIpc } from './localTools'
 import { registerAppConfigIpc } from './appConfig'
+import { registerCiphertextIpc } from './ciphertext'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -31,6 +32,7 @@ protocol.registerSchemesAsPrivileged([
 registerDocRenameIpc()
 registerLocalToolsIpc()
 registerAppConfigIpc()
+registerCiphertextIpc()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 

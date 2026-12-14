@@ -338,6 +338,37 @@ async function fetchPage(url: string, targetText: string): Promise<DocRenamePage
 }
 
 export function registerDocRenameIpc(): void {
+  ipcMain.handle('doc-rename:pick-files', async (event): Promise<DocRenamePickResult> => {
+    const options: Electron.OpenDialogOptions = {
+      title: '选择 PDF / Word 文件（可多选）',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'PDF / Word', extensions: ['pdf', 'docx'] }],
+    }
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    if (result.canceled || !result.filePaths.length) {
+      return { canceled: true, folderPath: '', files: [] }
+    }
+    const files = await Promise.all(
+      result.filePaths.map(async (filePath) => {
+        const stat = await fs.stat(filePath)
+        return {
+          path: filePath,
+          name: path.basename(filePath),
+          size: stat.size,
+          relativePath: path.basename(filePath),
+        }
+      }),
+    )
+    return {
+      canceled: false,
+      folderPath: path.dirname(result.filePaths[0]),
+      files,
+    }
+  })
+
   ipcMain.handle('doc-rename:pick-folder', async (event): Promise<DocRenamePickResult> => {
     const options: Electron.OpenDialogOptions = {
       title: '选择包含 PDF / Word 的文件夹（含子文件夹）',

@@ -1,0 +1,67 @@
+import type { CiphertextFileItem } from '../useCiphertext'
+import './CiphertextFileTable.css'
+
+const STATUS_TEXT: Record<CiphertextFileItem['status'], string> = {
+  pending: '待处理',
+  running: '处理中',
+  done: '已完成',
+  error: '失败',
+}
+
+interface FileTableProps {
+  files: CiphertextFileItem[]
+  showInFolder: (path: string) => Promise<void>
+}
+
+export default function CiphertextFileTable({ model }: { model: FileTableProps }) {
+  if (!model.files.length) {
+    return <div className="cipher-empty">尚未选择 PDF 文件</div>
+  }
+  return (
+    <div className="cipher-table">
+      {model.files.map((file) => {
+        const modified = file.pages.filter((page) => page.modified).length
+        return (
+          <details key={file.path} className="cipher-file">
+            <summary>
+              <span className="cipher-file-name" title={file.path}>
+                {file.name}
+              </span>
+              <span className={`cipher-status is-${file.status}`}>
+                {STATUS_TEXT[file.status]}
+              </span>
+              {file.status === 'done' && (
+                <span className="cipher-summary">
+                  共 {file.pages.length} 页 · 遮盖 {modified} 页
+                </span>
+              )}
+              {file.outputPath && (
+                <button
+                  className="cipher-link"
+                  onClick={(event) => {
+                    event.preventDefault()
+                    void model.showInFolder(file.outputPath)
+                  }}
+                >
+                  打开输出位置
+                </button>
+              )}
+            </summary>
+            {file.error && <p className="cipher-error">{file.error}</p>}
+            {file.pages.length > 0 && (
+              <ul className="cipher-pages">
+                {file.pages.map((page) => (
+                  <li key={page.page} className={page.modified ? 'is-modified' : ''}>
+                    <span>第 {page.page} 页</span>
+                    <span>{page.note}</span>
+                    {page.resultNumbers > 0 && <span>数字单元格 {page.resultNumbers}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        )
+      })}
+    </div>
+  )
+}

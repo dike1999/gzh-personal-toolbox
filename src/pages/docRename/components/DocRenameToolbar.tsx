@@ -9,6 +9,9 @@ export default function DocRenameToolbar({ model }: ToolbarProps) {
   return (
     <header className="doc-rename-header">
       <div className="doc-rename-actions">
+        <button className="doc-btn doc-btn-clear" onClick={model.pickFiles} disabled={model.running}>
+          选择文件
+        </button>
         <button className="doc-btn doc-btn-clear" onClick={model.pickFolder} disabled={model.running}>
           选择文件夹
         </button>

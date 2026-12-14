@@ -196,15 +196,6 @@ export function MailDraftIcon() {
   )
 }
 
-export function WatermarkIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 3.5c3.6 4.2 5.5 7 5.5 9.7A5.5 5.5 0 0 1 6.5 13.2c0-2.7 1.9-5.5 5.5-9.7Z" />
-      <path d="M9 16.5c1.8 1 4.2 1 6 0" />
-    </svg>
-  )
-}
-
 export function LockIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

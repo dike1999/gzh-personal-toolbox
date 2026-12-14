@@ -25,7 +25,10 @@
   "packageManager": "npm@11.19.1",
   "scripts": {
     "preinstall": "node scripts/ensure-npm.mjs",
+    "predev": "node scripts/copy-ocr-assets.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-ocr-assets.mjs",
+    "prebuild:app": "node scripts/copy-ocr-assets.mjs",
     "build": "tsc && vite build && electron-builder",
     "build:app": "tsc && vite build",
     "dist:win": "npm run build:app && electron-builder --win",
@@ -34,9 +37,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@gutenye/ocr-browser": "^1.4.9",
     "exceljs": "^4.4.0",
     "jsqr": "^1.4.0",
     "mammoth": "^1.13.1",
+    "onnxruntime-web": "^1.31.1",
     "pdfjs-dist": "^4.10.38",
     "playwright-core": "^1.66.0",
     "react": "^18.2.0",

@@ -6,10 +6,10 @@ interface TableProps {
   rows: DocRenameResult[]
   running: boolean
   current: string
-  onPickFolder: () => void
+  onPickFiles: () => void
 }
 
-export default function DocRenameTable({ rows, running, current, onPickFolder }: TableProps) {
+export default function DocRenameTable({ rows, running, current, onPickFiles }: TableProps) {
   return (
     <section className="doc-table-wrap">
       <div className="doc-table-head">
@@ -36,9 +36,9 @@ export default function DocRenameTable({ rows, running, current, onPickFolder }:
                 <td colSpan={8}>
                   <EmptyState
                     title="还没有处理结果"
-                    description="选择一个包含 PDF / Word 的文件夹，工具会自动识别类型并重命名。"
-                    actionLabel="选择文件夹"
-                    onAction={onPickFolder}
+                    description="选择单个或多个 PDF / Word 文件，也可以选择整个文件夹。"
+                    actionLabel="选择文件"
+                    onAction={onPickFiles}
                   />
                 </td>
               </tr>

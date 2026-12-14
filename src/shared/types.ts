@@ -280,6 +280,7 @@ export interface DocRenameReportResponse {
 }
 
 export interface DocRenameApi {
+  pickFiles: () => Promise<DocRenamePickResult>
   pickFolder: () => Promise<DocRenamePickResult>
   readFile: (targetPath: string) => Promise<Uint8Array | null>
   rename: (targets: Array<{ from: string; toName: string }>) => Promise<DocRenameRenameResult>
@@ -563,4 +564,39 @@ export interface SettingsApi {
     filePath: string,
   ) => Promise<SensitiveSettingsResult>
   exportFile: () => Promise<LocalPathPickResult>
+}
+
+export interface CiphertextPageResult {
+  page: number
+  kind: 'text' | 'scanned' | 'skipped'
+  homepage: boolean
+  standardColumn: boolean
+  resultNumbers: number
+  modified: boolean
+  note: string
+}
+
+export interface CiphertextAssemblePage {
+  index: number
+  jpeg: Uint8Array
+  width: number
+  height: number
+}
+
+export interface CiphertextAssembleResult {
+  outputPath: string
+  pageCount: number
+}
+
+export interface CiphertextApi {
+  pickFiles: () => Promise<LocalPathPickResult[]>
+  pickFolder: () => Promise<LocalPathPickResult>
+  listPdfs: (folderPath: string) => Promise<string[]>
+  readFile: (filePath: string) => Promise<Uint8Array>
+  readOcrAsset: (name: 'det' | 'rec' | 'dict') => Promise<Uint8Array>
+  assemble: (
+    sourcePath: string,
+    pages: CiphertextAssemblePage[],
+  ) => Promise<CiphertextAssembleResult>
+  showInFolder: (targetPath: string) => Promise<void>
 }

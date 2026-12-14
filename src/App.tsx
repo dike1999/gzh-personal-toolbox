@@ -14,6 +14,7 @@ import DocRenamePage from './pages/docRename/DocRenamePage'
 import SpArchivePage from './pages/spArchive/SpArchivePage'
 import EmailDraftPage from './pages/emailDraft/EmailDraftPage'
 import AppConfigPage from './pages/appConfig/AppConfigPage'
+import CiphertextPage from './pages/ciphertext/CiphertextPage'
 import { useAppConfig } from './pages/appConfig/useAppConfig'
 import CommandPalette from './components/CommandPalette'
 
@@ -128,6 +129,8 @@ function App() {
           <AutoRenamePage />
         ) : activeTool.id === 'auto-watermark' ? (
           <AutoWatermarkPage />
+        ) : activeTool.id === 'ciphertext' ? (
+          <CiphertextPage />
         ) : isVirtualPrint ? (
           <VirtualPrintPage vm={virtualPrint} />
         ) : (

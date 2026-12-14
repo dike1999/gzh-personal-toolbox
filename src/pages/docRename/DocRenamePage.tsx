@@ -51,7 +51,7 @@ export default function DocRenamePage() {
         rows={model.rows}
         running={model.running}
         current={model.progress.current}
-        onPickFolder={model.pickFolder}
+        onPickFiles={model.pickFiles}
       />
 
       <DocRenameLog
