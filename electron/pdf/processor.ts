@@ -8,8 +8,10 @@ import {
   PDFHexString,
   PDFName,
   PDFNumber,
+  PDFRawStream,
   PDFRef,
   PDFString,
+  decodePDFRawStream,
 } from 'pdf-lib'
 import type { PdfCheck, PdfErrorCode, PdfRunResult } from '../../src/shared/types'
 
@@ -119,7 +121,65 @@ function applyDocumentTitle(doc: PDFDocument, inputPath: string): void {
 
 export function prepareDocumentForEditing(doc: PDFDocument, inputPath: string): void {
   stripSignatureObjects(doc)
+  pruneBrokenAppearances(doc)
   applyDocumentTitle(doc, inputPath)
+}
+
+function xobjectNames(resources: unknown): string[] {
+  if (!(resources instanceof PDFDict)) return []
+  const xobjects = resources.get(PDFName.of('XObject'))
+  if (!(xobjects instanceof PDFDict)) return []
+  return xobjects.keys().map((key) => key.toString())
+}
+
+function appearanceDoNames(stream: PDFRawStream): string[] {
+  const content = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1')
+  return Array.from(content.matchAll(/\/([^\s/]+)\s+Do\b/g), (match) => `/${match[1]}`)
+}
+
+function pruneBrokenAppearances(doc: PDFDocument): void {
+  for (const page of doc.getPages()) {
+    const annots = page.node.Annots()
+    if (!annots) continue
+    for (let index = annots.size() - 1; index >= 0; index -= 1) {
+      const annot = doc.context.lookup(annots.get(index))
+      if (!(annot instanceof PDFDict)) continue
+      const appearance = doc.context.lookup(annot.get(PDFName.of('AP')))
+      if (!(appearance instanceof PDFDict)) continue
+      const normal = doc.context.lookup(appearance.get(PDFName.of('N')))
+      if (!(normal instanceof PDFRawStream)) continue
+
+      if (!annot.has(PDFName.of('DR'))) {
+        const resources = doc.context.lookup(
+          normal.dict.get(PDFName.of('Resources')),
+        )
+        if (resources instanceof PDFDict) {
+          const xobjects = resources.get(PDFName.of('XObject'))
+          if (xobjects instanceof PDFDict) {
+            annot.set(
+              PDFName.of('DR'),
+              doc.context.obj({ XObject: xobjects }),
+            )
+          }
+        }
+      }
+
+      const required = appearanceDoNames(normal)
+      if (!required.length) continue
+      const available = new Set([
+        ...xobjectNames(normal.dict.get(PDFName.of('Resources'))),
+        ...xobjectNames(annot.get(PDFName.of('DR'))),
+        ...xobjectNames(page.node.Resources()),
+      ])
+      const missing = required.filter((name) => !available.has(name))
+      if (!missing.length) continue
+
+      annot.delete(PDFName.of('AP'))
+      if (annot.get(PDFName.of('Subtype'))?.toString() === '/Stamp') {
+        annots.remove(index)
+      }
+    }
+  }
 }
 
 function normalizeAnnotationRect(doc: PDFDocument, annot: PDFDict): void {
