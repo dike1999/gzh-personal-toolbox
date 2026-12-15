@@ -27,8 +27,8 @@ const HOMEPAGE_KEYWORDS = [
   '邮政编码',
 ]
 const BODY_KEYWORDS = ['标准要求', '检验结果', '检验项目', '单项标准要求', '技术要求', '备注']
-const TEXT_DPI = 120
-const OCR_DPI = 200
+const TEXT_DPI = 100
+const OCR_DPI = 140
 const OUTPUT_DPI = 300
 
 export interface CiphertextOptions {
@@ -38,7 +38,11 @@ export interface CiphertextOptions {
   ratio: number
   pageRange?: { start: number; end: number }
   keepPages?: number[]
-  template?: { boxes: Box[]; keepBoxes: Box[] }
+  skipPages?: number[]
+  forceStandardPages?: number[]
+  standardTemplate?: { x0: number; x1: number }
+  rangeOverrides?: Record<number, { x0: number; x1: number }>
+  rectOverrides?: Record<number, Box[]>
 }
 
 export interface ProcessResult {
@@ -65,10 +69,31 @@ function isHomepage(text: string): boolean {
   return value.includes('检验结论') && homepageHits >= 2
 }
 
+function isGarbledText(text: string): boolean {
+  const clean = cleanText(text)
+  if (clean.length < 20) return false
+  const valid = clean.match(/[\u4e00-\u9fffA-Za-z0-9，。、；：（）()《》\-—…%.:/±~]/g)
+  return (valid?.length ?? 0) / clean.length < 0.5
+}
+
 function findHeader(lines: TextBox[], keywords: string[]): TextBox | null {
   for (const keyword of keywords) {
     const matched = lines.find((line) => cleanText(line.text).includes(keyword))
-    if (matched) return matched
+    if (!matched) continue
+    const text = cleanText(matched.text)
+    const index = text.indexOf(keyword)
+    const total = displayWidth(text)
+    const before = displayWidth(text.slice(0, index))
+    const keywordWidth = displayWidth(keyword)
+    const lineWidth = matched.x1 - matched.x0
+    if (total <= 0) return matched
+    return {
+      text: keyword,
+      x0: matched.x0 + (before / total) * lineWidth,
+      x1: matched.x0 + ((before + keywordWidth) / total) * lineWidth,
+      y0: matched.y0,
+      y1: matched.y1,
+    }
   }
   return null
 }
@@ -85,6 +110,23 @@ async function renderPage(page: PDFPageProxy, dpi: number): Promise<HTMLCanvasEl
   context.fillRect(0, 0, canvas.width, canvas.height)
   await page.render({ canvasContext: context, viewport }).promise
   return canvas
+}
+
+async function redSealRatio(page: PDFPageProxy): Promise<number> {
+  const canvas = await renderPage(page, 64)
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return 0
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+  let red = 0
+  let total = 0
+  for (let index = 0; index < data.length; index += 16) {
+    const r = data[index]
+    const g = data[index + 1]
+    const b = data[index + 2]
+    total += 1
+    if (r > 150 && r > g * 1.5 && r > b * 1.5) red += 1
+  }
+  return total ? red / total : 0
 }
 
 function textLinesFromPdf(
@@ -280,21 +322,37 @@ function columnBounds(
 function collectResultBoxes(lines: TextBox[], column: Box, headerBottom: number): Box[] {
   const plainResult = /^(符合|符合要求|符合规定|合格|\/|—|-)$/
   return lines
-    .filter((line) => {
-      const center = (line.x0 + line.x1) / 2
-      return (
-        center > column.x0 &&
-        center < column.x1 &&
+    .filter(
+      (line) =>
         line.y0 > headerBottom &&
-        !plainResult.test(cleanText(line.text))
-      )
-    })
+        line.x1 > column.x0 &&
+        line.x0 < column.x1 &&
+        !plainResult.test(cleanText(line.text)),
+    )
     .map((line) => ({
-      x0: line.x0,
+      x0: Math.max(line.x0, column.x0),
       y0: line.y0,
-      x1: line.x1,
+      x1: Math.min(line.x1, column.x1),
       y1: line.y1,
     }))
+}
+
+function findDataRowBounds(lines: TextBox[]): { top: number; bottom: number } | null {
+  const seqHeader = lines.find((line) => cleanText(line.text).includes('序号'))
+  if (!seqHeader) return null
+  const rows = lines.filter((line) => {
+    const text = cleanText(line.text)
+    return (
+      /^\d+(\s|$)/.test(text) &&
+      line.x0 >= seqHeader.x0 - 24 &&
+      line.x0 <= seqHeader.x0 + 90
+    )
+  })
+  if (!rows.length) return null
+  return {
+    top: Math.min(...rows.map((line) => line.y0)),
+    bottom: Math.max(...rows.map((line) => line.y1)),
+  }
 }
 
 async function maskedPage(
@@ -478,37 +536,42 @@ async function processPage(
       keepBoxes: [],
     }
   }
-  if (options.template) {
-    const lines = await detectVerticalLines(page, 0)
-    if (lines.length < 2) {
+  if (options.skipPages?.includes(page.pageNumber)) {
+    return {
+      result: emptyResult(page.pageNumber, '本页不遮盖'),
+      boxes: [],
+      keepBoxes: [],
+    }
+  }
+  if (options.rectOverrides && page.pageNumber in options.rectOverrides) {
+    const rects = options.rectOverrides[page.pageNumber]
+    if (!rects.length) {
       return {
-        result: emptyResult(page.pageNumber, '未检测到表格线，保留原页'),
+        result: emptyResult(page.pageNumber, '手动取消本页遮盖'),
         boxes: [],
         keepBoxes: [],
       }
     }
-    const update = collectOnly
-      ? undefined
-      : await maskedPage(page, options.template.boxes, options.template.keepBoxes)
+    const update = collectOnly ? undefined : await maskedPage(page, rects)
     return {
       result: {
         page: page.pageNumber,
         kind: 'text',
         homepage: false,
-        standardColumn: true,
+        standardColumn: false,
         resultNumbers: 0,
         modified: true,
-        note: '按模板页列宽遮盖',
+        note: '按手动矩形遮盖',
       },
-      boxes: options.template.boxes,
-      keepBoxes: options.template.keepBoxes,
+      boxes: rects,
+      keepBoxes: [],
       update,
-      mode: 'column',
+      mode: 'ratio',
     }
   }
   const items = content.items.filter((item) => 'str' in item) as TextItem[]
   const fullText = items.map((item) => item.str).join('')
-  const isScanned = cleanText(fullText).length < 20
+  const isScanned = cleanText(fullText).length < 20 || isGarbledText(fullText)
   let textLines = textLinesFromPdf(page, items)
   let pageText = fullText
   let scannedVerticalLines: number[] = []
@@ -556,6 +619,13 @@ async function processPage(
 
   const standardHeader = findHeader(textLines, STANDARD_KEYWORDS)
   if (!standardHeader) {
+    if (options.forceStandardPages?.includes(page.pageNumber)) {
+      return {
+        result: emptyResult(page.pageNumber, '按标准版处理但未找到表头，请用手动矩形模板'),
+        boxes: [],
+        keepBoxes: [],
+      }
+    }
     if (page.pageNumber <= 4 || isFrontMatter(pageText)) {
       return {
         result: emptyResult(page.pageNumber, '首页/目录页，保留原页'),
@@ -616,6 +686,21 @@ async function processPage(
       y1: standardHeader.y1,
     }
   }
+  if (standardColumn && options.standardTemplate) {
+    standardColumn = {
+      ...standardColumn,
+      x0: options.standardTemplate.x0,
+      x1: options.standardTemplate.x1,
+    }
+  }
+  const overrideRange = options.rangeOverrides?.[page.pageNumber]
+  if (standardColumn && overrideRange) {
+    standardColumn = {
+      ...standardColumn,
+      x0: overrideRange.x0,
+      x1: overrideRange.x1,
+    }
+  }
   if (!standardColumn) {
     return {
       result: emptyResult(page.pageNumber, '未识别到标准要求列边界'),
@@ -639,14 +724,24 @@ async function processPage(
         .map((line) => line.y1 + 6),
     ),
   )
+  const padding = Math.min(6, (standardColumn.x1 - standardColumn.x0) * 0.06)
+  const dataRows = findDataRowBounds(textLines)
+  const bodyTop = dataRows?.top ?? standardHeader.y1 + padding
+  let bodyBottom = dataRows?.bottom ?? tableBottom - padding
+  if (
+    dataRows &&
+    tableBottom > bodyBottom &&
+    tableBottom - bodyBottom < 80
+  ) {
+    bodyBottom = tableBottom
+  }
   const boxes: Box[] = []
   if (options.standardColumn) {
-    const padding = Math.min(12, (standardColumn.x1 - standardColumn.x0) * 0.12)
     boxes.push({
       x0: standardColumn.x0 + padding,
-      y0: standardHeader.y1 + padding,
+      y0: bodyTop,
       x1: standardColumn.x1 - padding,
-      y1: tableBottom - padding,
+      y1: bodyBottom,
     })
   }
 
@@ -657,9 +752,13 @@ async function processPage(
         left: resultHeader.x0 - 8,
         right: pageWidth - 20,
       })
-      if (resultColumn && resultColumn.x1 - resultColumn.x0 > headerWidth * 4) {
+      const resultHeaderWidth = resultHeader.x1 - resultHeader.x0
+      if (
+        resultColumn &&
+        resultColumn.x1 - resultColumn.x0 > resultHeaderWidth * 4
+      ) {
         resultColumn = {
-          x0: standardColumn.x1 + 6,
+          x0: resultHeader.x0 - 8,
           x1: pageWidth - 30,
           y0: resultHeader.y0,
           y1: resultHeader.y1,
@@ -669,12 +768,11 @@ async function processPage(
         if (isScanned) {
           const columnWidth = resultColumn.x1 - resultColumn.x0
           const sidePadding = columnWidth / 6
-          const verticalPadding = Math.min(12, columnWidth * 0.08)
           boxes.push({
             x0: resultColumn.x0 + sidePadding,
-            y0: resultHeader.y1 + verticalPadding,
+            y0: bodyTop,
             x1: resultColumn.x1 - sidePadding,
-            y1: tableBottom - verticalPadding,
+            y1: bodyBottom,
           })
           resultNumbers = 1
         } else {
@@ -755,17 +853,31 @@ export async function previewPdf(
   options: CiphertextOptions,
   maxPages = 4,
 ): Promise<{
-  previews: Array<{ page: number; dataUrl: string }>
+  previews: Array<{ page: number; dataUrl: string; width: number; height: number }>
   pages: CiphertextPageResult[]
   scanned: boolean
   plans: Array<{ page: number; boxes: Box[]; keepBoxes: Box[] }>
+  stampPage: number | null
+  totalPages: number
 }> {
   const pdf = await pdfjsLib.getDocument({ data }).promise
-  const previews: Array<{ page: number; dataUrl: string }> = []
+  const previews: Array<{ page: number; dataUrl: string; width: number; height: number }> = []
   const pages: CiphertextPageResult[] = []
   const plans: Array<{ page: number; boxes: Box[]; keepBoxes: Box[] }> = []
   let anyScanned = false
-  const start = Math.max(1, options.pageRange?.start ?? 1)
+  let stampPage: number | null = null
+  for (let pageNumber = 2; pageNumber <= Math.min(pdf.numPages, 8); pageNumber += 1) {
+    const stampPageProxy = await pdf.getPage(pageNumber)
+    if ((await redSealRatio(stampPageProxy)) > 0.004) {
+      stampPage = pageNumber
+      break
+    }
+  }
+  const explicitPage =
+    options.pageRange && options.pageRange.start === options.pageRange.end
+  const start = explicitPage
+    ? Math.max(1, options.pageRange!.start)
+    : Math.max(1, options.pageRange?.start ?? 1, stampPage ? stampPage + 1 : 1)
   const end = Math.min(pdf.numPages, options.pageRange?.end ?? pdf.numPages)
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
     if (previews.length >= maxPages) break
@@ -775,7 +887,10 @@ export async function previewPdf(
     const pageScanned =
       cleanText(
         content.items.map((item) => ('str' in item ? item.str : '')).join(''),
-      ).length < 20
+      ).length < 20 ||
+      isGarbledText(
+        content.items.map((item) => ('str' in item ? item.str : '')).join(''),
+      )
     const processed = await processPage(page, options, true)
     const { boxes, keepBoxes } = processed
     const mode = processed.mode ?? 'skip'
@@ -789,8 +904,6 @@ export async function previewPdf(
       modified: mode !== 'skip',
       note: mode === 'skip' ? '无遮盖计划' : '已生成遮盖计划',
     })
-    if (boxes.length) plans.push({ page: pageNumber, boxes, keepBoxes })
-    if (!boxes.length) continue
     const scale = 1.2
     const base = await renderPage(page, scale * 72)
     const canvas = document.createElement('canvas')
@@ -817,8 +930,15 @@ export async function previewPdf(
       const height = (box.y1 - box.y0) * scale + 4
       context.drawImage(base, x, y, width, height, x, y, width, height)
     }
-    previews.push({ page: pageNumber, dataUrl: canvas.toDataURL('image/jpeg', 0.82) })
+    if (boxes.length) plans.push({ page: pageNumber, boxes, keepBoxes })
+    previews.push({
+      page: pageNumber,
+      dataUrl: canvas.toDataURL('image/jpeg', 0.82),
+      width: page.getViewport({ scale: 1 }).width,
+      height: page.getViewport({ scale: 1 }).height,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
   }
   await pdf.destroy()
-  return { previews, pages, scanned: anyScanned, plans }
+  return { previews, pages, scanned: anyScanned, plans, stampPage, totalPages: pdf.numPages }
 }

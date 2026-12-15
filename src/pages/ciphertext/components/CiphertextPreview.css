@@ -32,6 +32,52 @@
   color: var(--color-muted);
 }
 
+.cipher-preview-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+.cipher-preview-nav button {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 6px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 4px;
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  cursor: pointer;
+}
+
+.cipher-preview-scroll {
+  width: 100%;
+  height: 4px;
+  margin: 6px 0 2px;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+.cipher-template-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+
+.cipher-template-range input {
+  width: 62px;
+  height: 24px;
+  padding: 0 6px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 4px;
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-size: 10.5px;
+}
+
 .cipher-preview-grid {
   display: flex;
   gap: 10px;
@@ -41,7 +87,7 @@
 
 .cipher-preview-page {
   flex: none;
-  width: 180px;
+  width: 270px;
   margin: 0;
 }
 
@@ -50,6 +96,54 @@
   border: var(--rule-hair) solid var(--color-rule);
   border-radius: 4px;
   background: var(--color-paper);
+}
+
+.cipher-preview-canvas {
+  position: relative;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
+.cipher-preview-selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 1px solid var(--color-accent);
+  background: color-mix(in oklab, var(--color-accent) 22%, transparent);
+  pointer-events: none;
+}
+
+.cipher-preview-rect {
+  position: absolute;
+  border: 1px solid var(--color-accent);
+  background: color-mix(in oklab, var(--color-accent) 20%, transparent);
+  pointer-events: none;
+}
+
+.cipher-preview-skip {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, #f2b84b 30%, transparent);
+  color: var(--color-ink);
+  font-size: 10px;
+}
+
+.cipher-rect-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.cipher-preview-manual {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  text-align: center;
+  color: var(--color-accent);
 }
 
 .cipher-preview-page figcaption {

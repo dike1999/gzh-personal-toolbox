@@ -17,13 +17,29 @@ export default function CiphertextPage() {
         overrides={model.overrides}
         onToggleKeep={model.toggleKeep}
         templatePages={model.templatePages}
+        manualRanges={model.manualRanges}
+        manualRects={model.manualRects}
+        rectTemplates={model.rectTemplates}
+        manualModes={model.manualModes}
+        forceStandardModes={model.forceStandardModes}
+        analyses={model.analyses}
+        pageCursors={model.pageCursors}
+        totalPages={model.totalPages}
         onSetTemplate={model.setTemplatePage}
+        onSetManualRange={model.setManualRange}
+        onAddRect={model.addRect}
+        onClearPage={model.clearPage}
+        onSetRectTemplate={model.setRectTemplatePage}
+        onToggleManualMode={model.toggleManualMode}
+        onToggleForceStandard={model.toggleForceStandard}
+        onViewPage={model.viewPage}
       />
       <CiphertextFileTable
         model={{
           files: model.files,
           showInFolder: model.showInFolder,
           onRework: model.rework,
+          onRemove: model.remove,
         }}
       />
       <footer className="cipher-foot">

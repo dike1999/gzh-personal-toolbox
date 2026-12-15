@@ -1,8 +1,9 @@
 import type { RenamePreviewRow } from '../useAutoRename'
 
-function DiffName({ before, after }: { before: string; after: string }) {
-  if (before === after) return <span>{before}</span>
-
+function diffParts(before: string, after: string) {
+  if (before === after) {
+    return { beforePrefix: before, beforeChanged: '', beforeSuffix: '', afterPrefix: after, afterChanged: '', afterSuffix: '' }
+  }
   let start = 0
   while (start < before.length && start < after.length && before[start] === after[start]) {
     start += 1
@@ -14,13 +15,14 @@ function DiffName({ before, after }: { before: string; after: string }) {
     endAfter -= 1
   }
 
-  return (
-    <span className="rename-diff">
-      {after.slice(0, start)}
-      <mark>{after.slice(start, endAfter + 1)}</mark>
-      {after.slice(endAfter + 1)}
-    </span>
-  )
+  return {
+    beforePrefix: before.slice(0, start),
+    beforeChanged: before.slice(start, endBefore + 1),
+    beforeSuffix: before.slice(endBefore + 1),
+    afterPrefix: after.slice(0, start),
+    afterChanged: after.slice(start, endAfter + 1),
+    afterSuffix: after.slice(endAfter + 1),
+  }
 }
 
 interface RenamePreviewTableProps {
@@ -28,6 +30,8 @@ interface RenamePreviewTableProps {
   selected: Record<string, boolean>
   onToggle: (from: string) => void
   onToggleAll: (checked: boolean) => void
+  onUsePrefix: (prefix: string) => void
+  onUseSuffix: (suffix: string) => void
 }
 
 export default function RenamePreviewTable({
@@ -35,6 +39,8 @@ export default function RenamePreviewTable({
   selected,
   onToggle,
   onToggleAll,
+  onUsePrefix,
+  onUseSuffix,
 }: RenamePreviewTableProps) {
   const allChecked = rows.length > 0 && rows.every((row) => selected[row.from])
 
@@ -61,13 +67,10 @@ export default function RenamePreviewTable({
         </div>
       ) : (
         <div className="preview-table">
-          <div className="preview-table-head">
-            <span />
-            <span>重命名前</span>
-            <span>重命名后</span>
-          </div>
           <ul className="preview-list">
-            {rows.map((row) => (
+            {rows.map((row) => {
+              const diff = diffParts(row.fromName, row.toName)
+              return (
               <li key={row.from} className={`preview-row${row.changed ? ' is-changed' : ''}`}>
                 <input
                   type="checkbox"
@@ -75,21 +78,49 @@ export default function RenamePreviewTable({
                   onChange={() => onToggle(row.from)}
                   disabled={!row.changed}
                 />
-                <span className="preview-before" title={row.from}>
-                  {row.fromName}
-                </span>
-                <span className="preview-after" title={row.to}>
-                  {row.changed ? (
-                    <>
-                      <DiffName before={row.fromName} after={row.toName} />
+                <div className="preview-pair">
+                  <div className="preview-line">
+                    <span className="preview-label">前</span>
+                    <span className="preview-before" title={row.from}>
+                      {diff.beforePrefix}
+                      {diff.beforeChanged && <mark className="diff-before">{diff.beforeChanged}</mark>}
+                      {diff.beforeSuffix}
+                    </span>
+                    <button
+                      className="preview-prefix-btn"
+                      title="先在“前”文件名中选中一段文字，再点这里作为去除前缀"
+                      onClick={() => {
+                        const selected = window.getSelection()?.toString().trim()
+                        if (selected) onUsePrefix(selected)
+                      }}
+                    >
+                      选为前缀
+                    </button>
+                    <button
+                      className="preview-prefix-btn"
+                      title="先在“前”文件名中选中一段文字，再点这里作为去除后缀"
+                      onClick={() => {
+                        const selected = window.getSelection()?.toString()
+                        if (selected) onUseSuffix(selected)
+                      }}
+                    >
+                      选为后缀
+                    </button>
+                  </div>
+                  <span className="preview-arrow">↓</span>
+                  <div className="preview-line">
+                    <span className="preview-label">后</span>
+                    <span className="preview-after" title={row.to}>
+                      {diff.afterPrefix}
+                      {diff.afterChanged && <mark className="diff-after">{diff.afterChanged}</mark>}
+                      {diff.afterSuffix}
                       {row.duplicate && <span className="duplicate-tag">自动编号</span>}
-                    </>
-                  ) : (
-                    row.toName
-                  )}
-                </span>
+                    </span>
+                  </div>
+                </div>
               </li>
-            ))}
+              )
+            })}
           </ul>
         </div>
       )}

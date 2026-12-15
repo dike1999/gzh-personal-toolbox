@@ -17,7 +17,7 @@ export default function CiphertextToolbar({ model }: { model: CiphertextModel })
         <button
           className="cipher-btn"
           onClick={model.clear}
-          disabled={model.running || !model.files.length}
+          disabled={!model.files.length}
         >
           清空
         </button>

@@ -11,7 +11,12 @@ export interface RenameReplacement {
 }
 
 export interface RenameConfig {
+  enableClean: boolean
+  enableReplace: boolean
+  enableAffix: boolean
   removeNumberPrefix: boolean
+  removePrefix: string
+  removeSuffix: string
   removeTexts: string
   trimSpaces: boolean
   replacements: RenameReplacement[]
@@ -40,7 +45,12 @@ export interface RenamePreviewRow {
 const TEMPLATE_KEY = 'toolbox.renameTemplates'
 
 export const DEFAULT_RENAME_CONFIG: RenameConfig = {
+  enableClean: true,
+  enableReplace: true,
+  enableAffix: true,
   removeNumberPrefix: true,
+  removePrefix: '',
+  removeSuffix: '',
   removeTexts: '',
   trimSpaces: true,
   replacements: [{ find: '注册证', to: 'license', scope: 'partial' }],
@@ -68,31 +78,63 @@ function splitName(name: string): { stem: string; ext: string } {
 function cleanStem(rawStem: string, config: RenameConfig): string {
   let stem = rawStem
 
-  if (config.removeNumberPrefix) {
-    stem = stem.replace(/^\s*\d+(?:[.\-_ ]*\d+)*[.\-_ ]*/, '')
-  }
+  if (config.enableClean) {
+    if (config.removePrefix) {
+      if (/\s$/.test(config.removePrefix)) {
+        stem = stem.replace(/^[^\s]+\s+/, '')
+      } else if (/^[A-Za-z0-9._-]+$/.test(config.removePrefix)) {
+        stem = stem.replace(/^[^\s]+\s+/, '')
+      } else {
+        stem = stem.split(config.removePrefix).join('')
+      }
+    }
+    if (config.removeSuffix) {
+      if (/^\s/.test(config.removeSuffix)) {
+        stem = stem.replace(/\s+[^\s]+$/, '')
+      } else {
+        stem = stem.split(config.removeSuffix).join('')
+      }
+    }
+    if (config.removeNumberPrefix) {
+      stem = stem.replace(/^\s*\d+(?:[.\-_ ]*\d+)*[.\-_ ]*/, '')
+    }
 
-  for (const text of config.removeTexts.split(/[,，\n]/)) {
-    const target = text.trim()
-    if (target) stem = stem.split(target).join('')
-  }
+    for (const text of config.removeTexts.split(/[,，\n]/)) {
+      const target = text.trim()
+      if (target) stem = stem.split(target).join('')
+    }
 
-  for (const replacement of config.replacements) {
-    const find = replacement.find
-    if (!find) continue
-    if (replacement.scope === 'whole') {
-      if (stem.includes(find)) stem = replacement.to
-    } else {
-      stem = stem.split(find).join(replacement.to)
+    if (config.trimSpaces) {
+      stem = stem.replace(/\s+/g, ' ').trim()
     }
   }
 
-  if (config.trimSpaces) {
-    stem = stem.replace(/\s+/g, ' ').trim()
+  if (config.enableReplace) {
+    for (const replacement of config.replacements) {
+      const find = replacement.find
+      if (!find) continue
+      if (replacement.scope === 'whole') {
+        if (stem.includes(find)) stem = replacement.to
+      } else {
+        stem = stem.split(find).join(replacement.to)
+      }
+    }
   }
 
-  stem = `${config.prefix}${stem}${config.suffix}`
+  if (config.enableAffix) {
+    stem = `${config.prefix}${stem}${config.suffix}`
+  }
   return stem || rawStem
+}
+
+function normalizeConfig(config: Partial<RenameConfig>): RenameConfig {
+  return {
+    ...DEFAULT_RENAME_CONFIG,
+    ...config,
+    enableClean: config.enableClean !== false,
+    enableReplace: config.enableReplace !== false,
+    enableAffix: config.enableAffix !== false,
+  }
 }
 
 function parentDir(filePath: string): string {
@@ -241,7 +283,7 @@ export function useAutoRename(): AutoRenameModel {
   }
 
   function applyTemplate(template: RenameTemplate) {
-    setConfig(template.config)
+    setConfig(normalizeConfig(template.config))
     setTemplateCategory(template.category)
     setTemplates((prev) =>
       prev

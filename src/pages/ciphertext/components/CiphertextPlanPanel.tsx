@@ -4,15 +4,19 @@ import './CiphertextPlanPanel.css'
 export default function CiphertextPlanPanel({ model }: { model: CiphertextModel }) {
   const first = model.files[0]
   const analysis = first ? model.analyses[first.path] : undefined
-  const recommendation = analysis
+  const width = first ? model.columnWidths[first.path] : undefined
+  const stampPage = first ? model.stampPages[first.path] : 0
+  const title = analysis
+    ? `${analysis.kind === 'ocr' ? 'OCR 版' : '文字版'}${analysis.standard ? '标准报告' : '非标准报告'}`
+    : '尚未识别'
+  const standardStrategy = analysis?.standard
+    ? `标准要求列：按列识别${width ? `，当前宽度 ${Math.round(width.x1 - width.x0)}pt` : ''}`
+    : '标准要求列：未检测到稳定表头'
+  const resultStrategy = analysis?.standard
     ? analysis.kind === 'ocr'
-      ? analysis.standard
-        ? 'OCR 标准报告：建议同时遮盖标准要求列和检验结果列，四周留边；检验结果列居中遮三分之二。'
-        : 'OCR 非标准报告：建议按页范围遮盖中间三分之二，或拆成左右两条各三分之一。'
-      : analysis.standard
-        ? '文字版标准报告：建议按列遮盖标准要求列；检验结果列按白名单保留“符合”类结论。'
-        : '文字版非标准报告：建议按页范围遮盖三分之二；图表保留表头与说明，图片居中遮盖。'
-    : '选择文件后点击“自动识别并预览”，会先判断文字版/OCR 版与标准/非标准。'
+      ? '检验结果列：整列居中遮三分之二'
+      : '检验结果列：白名单逐格，只保留“符合”类结论'
+    : '检验结果列：按比例遮盖'
 
   return (
     <section className="cipher-plan">
@@ -25,7 +29,14 @@ export default function CiphertextPlanPanel({ model }: { model: CiphertextModel 
           </span>
         )}
       </div>
-      <p className="cipher-plan-recommend">{recommendation}</p>
+      <p className="cipher-plan-recommend">{title}</p>
+      <p className="cipher-plan-recommend">
+        {standardStrategy}
+        <br />
+        {resultStrategy}
+        <br />
+        起始页：{stampPage ? `盖章页（第 ${stampPage} 页）之后` : '自动识别'}
+      </p>
 
       <div className="cipher-plan-grid">
         <label className="cipher-check">
@@ -46,30 +57,34 @@ export default function CiphertextPlanPanel({ model }: { model: CiphertextModel 
           />
           检验结果列
         </label>
-        <label className="cipher-check">
-          遮盖比例
-          <select
-            value={String(model.ratio)}
-            onChange={(event) => model.setRatio(Number(event.target.value))}
-            disabled={model.running || Boolean(analysis?.standard)}
-          >
-            <option value={String(1 / 3)}>三分之一</option>
-            <option value="0.5">二分之一</option>
-            <option value="0.6">五分之三（居中）</option>
-            <option value={String(2 / 3)}>三分之二</option>
-          </select>
-        </label>
-        <label className="cipher-check">
-          起始页
-          <input
-            type="number"
-            min="0"
-            value={model.startPage || ''}
-            onChange={(event) => model.setStartPage(Number(event.target.value))}
-            disabled={model.running}
-            placeholder="自动"
-          />
-        </label>
+        {!analysis?.standard && (
+          <label className="cipher-check">
+            遮盖比例
+            <select
+              value={String(model.ratio)}
+              onChange={(event) => model.setRatio(Number(event.target.value))}
+              disabled={model.running}
+            >
+              <option value={String(1 / 3)}>三分之一</option>
+              <option value="0.5">二分之一</option>
+              <option value="0.6">五分之三（居中）</option>
+              <option value={String(2 / 3)}>三分之二</option>
+            </select>
+          </label>
+        )}
+        {!analysis?.standard && (
+          <label className="cipher-check">
+            起始页
+            <input
+              type="number"
+              min="0"
+              value={model.startPage || ''}
+              onChange={(event) => model.setStartPage(Number(event.target.value))}
+              disabled={model.running}
+              placeholder="自动"
+            />
+          </label>
+        )}
         <label className="cipher-check">
           结束页
           <input

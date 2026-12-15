@@ -591,6 +591,8 @@ export interface CiphertextAssembleResult {
 export interface CiphertextPreviewPage {
   page: number
   dataUrl: string
+  width: number
+  height: number
 }
 
 export interface CiphertextPreview {

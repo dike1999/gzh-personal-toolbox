@@ -12,6 +12,7 @@ interface FileTableProps {
   files: CiphertextFileItem[]
   showInFolder: (path: string) => Promise<void>
   onRework: (path: string) => void
+  onRemove: (path: string) => void
 }
 
 export default function CiphertextFileTable({ model }: { model: FileTableProps }) {
@@ -28,6 +29,16 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
               <span className="cipher-file-name" title={file.path}>
                 {file.name}
               </span>
+              <button
+                className="cipher-remove"
+                title="移除这个文件"
+                onClick={(event) => {
+                  event.preventDefault()
+                  model.onRemove(file.path)
+                }}
+              >
+                ×
+              </button>
               <span className={`cipher-status is-${file.status}`}>
                 {STATUS_TEXT[file.status]}
               </span>

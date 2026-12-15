@@ -60,6 +60,12 @@ export default function AutoRenamePage() {
               selected={model.selected}
               onToggle={model.toggleRow}
               onToggleAll={model.toggleAll}
+              onUsePrefix={(prefix) =>
+                model.setConfig({ ...model.config, enableClean: true, removePrefix: prefix })
+              }
+              onUseSuffix={(suffix) =>
+                model.setConfig({ ...model.config, enableClean: true, removeSuffix: suffix })
+              }
             />
           </div>
 
