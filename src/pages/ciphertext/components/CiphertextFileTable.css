@@ -43,8 +43,8 @@
 }
 
 .cipher-status.is-error {
-  background: color-mix(in oklab, var(--color-danger) 14%, transparent);
-  color: var(--color-danger);
+  background: color-mix(in oklab, var(--color-bad) 14%, transparent);
+  color: var(--color-bad);
 }
 
 .cipher-status.is-running {
@@ -87,7 +87,7 @@
 .cipher-error {
   margin: 0;
   padding: 0 12px 8px;
-  color: var(--color-danger);
+  color: var(--color-bad);
   font-size: 11.5px;
 }
 
@@ -108,3 +108,18 @@
   color: var(--color-accent);
   font-weight: 600;
 }
+
+.cipher-status.is-warning {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.cipher-table button:disabled {
+  cursor: default;
+  opacity: .5;
+}
+
+.cipher-file summary { flex-wrap: wrap; }
+.cipher-file-name { min-width: 100px; }
+.cipher-file { min-width: 0; }
+.cipher-error { overflow-wrap: anywhere; }

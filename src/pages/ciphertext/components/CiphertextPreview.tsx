@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { CiphertextPreview as PreviewItem } from '../../../shared/types'
 import './CiphertextPreview.css'
 
 interface PreviewProps {
   items: PreviewItem[]
+  issues: Record<string, string>
+  running: boolean
   overrides: Record<string, boolean>
   onToggleKeep: (filePath: string, page: number) => void
   templatePages: Record<string, number>
@@ -31,6 +34,8 @@ interface PreviewProps {
 
 export default function CiphertextPreview({
   items,
+  issues,
+  running,
   overrides,
   onToggleKeep,
   templatePages,
@@ -73,10 +78,10 @@ export default function CiphertextPreview({
   } | null>(null)
   if (!items.length) return null
   return (
-    <section className="cipher-preview">
+    <fieldset className="cipher-preview" disabled={running}>
       <div className="cipher-preview-head">
         <span>遮盖预览</span>
-        <span className="cipher-preview-hint">蓝色区域为计划遮盖范围，确认后再开始处理</span>
+
       </div>
       {items.map((item) => (
         <div key={item.filePath} className="cipher-preview-file">
@@ -84,18 +89,18 @@ export default function CiphertextPreview({
             {item.filePath.split(/[\\/]/).pop()}
           </span>
           <div className="cipher-preview-nav">
-            <button
+            <button aria-label="上一页" title="上一页" disabled={(pageCursors[item.filePath] ?? 1) <= 1}
               onClick={() => void onViewPage(item.filePath, (pageCursors[item.filePath] ?? 1) - 1)}
             >
-              ‹
+              <ChevronLeft size={15} />
             </button>
             <span>
               第 {pageCursors[item.filePath] ?? 1} / {totalPages[item.filePath] ?? '?'} 页
             </span>
-            <button
+            <button aria-label="下一页" title="下一页" disabled={(pageCursors[item.filePath] ?? 1) >= totalPages[item.filePath]}
               onClick={() => void onViewPage(item.filePath, (pageCursors[item.filePath] ?? 1) + 1)}
             >
-              ›
+              <ChevronRight size={15} />
             </button>
           </div>
           {analyses[item.filePath]?.standard && (
@@ -106,7 +111,7 @@ export default function CiphertextPreview({
               不使用模板
             </button>
           )}
-          {!analyses[item.filePath]?.standard && (
+          {(!analyses[item.filePath]?.standard || forceStandardModes[item.filePath]) && (
             <button
               className="cipher-link"
               onClick={() => onToggleForceStandard(item.filePath)}
@@ -128,6 +133,7 @@ export default function CiphertextPreview({
                 <div
                   className="cipher-preview-canvas"
                   onPointerDown={(event) => {
+                    if (running || event.button !== 0) return
                     const rect = event.currentTarget.getBoundingClientRect()
                     const x = event.clientX - rect.left
                     const y = event.clientY - rect.top
@@ -165,15 +171,15 @@ export default function CiphertextPreview({
                   onPointerUp={(event) => {
                     const current = dragRef.current
                     if (
-                      !current ||
+                      running || !current ||
                       current.filePath !== item.filePath ||
                       current.page !== page.page
                     ) {
                       return
                     }
                     const rect = event.currentTarget.getBoundingClientRect()
-                    const end = event.clientX - rect.left
-                    const endY = event.clientY - rect.top
+                    const end = Math.max(0, Math.min(rect.width, event.clientX - rect.left))
+                    const endY = Math.max(0, Math.min(rect.height, event.clientY - rect.top))
                     const left = Math.min(current.start, end)
                     const right = Math.max(current.start, end)
                     const top = Math.min(current.startY, endY)
@@ -199,8 +205,6 @@ export default function CiphertextPreview({
                         (left / rect.width) * page.width,
                         (right / rect.width) * page.width,
                       )
-                    } else if (!(analyses[item.filePath]?.standard && !manualModes[item.filePath])) {
-                      onClearPage(item.filePath, page.page)
                     }
                     dragRef.current = null
                     setDrag(null)
@@ -228,22 +232,9 @@ export default function CiphertextPreview({
                         }}
                       />
                     )}
-                  {(manualRects[`${item.filePath}:${page.page}`] ?? []).map(
-                    (rect, index) => (
-                      <span
-                        key={index}
-                        className="cipher-preview-rect"
-                        style={{
-                          left: `${(rect.x0 / page.width) * 100}%`,
-                          top: `${(rect.y0 / page.height) * 100}%`,
-                          width: `${((rect.x1 - rect.x0) / page.width) * 100}%`,
-                          height: `${((rect.y1 - rect.y0) / page.height) * 100}%`,
-                        }}
-                      />
-                    ),
-                  )}
+
                 </div>
-                <figcaption>第 {page.page} 页</figcaption>
+                <figcaption>第 {page.page} 页 {issues[`${item.filePath}:${page.page}`]}</figcaption>
                 {manualRanges[`${item.filePath}:${page.page}`] && (
                   <span className="cipher-preview-manual">
                     手动列宽 {Math.round(manualRanges[`${item.filePath}:${page.page}`].x0)}–{Math.round(manualRanges[`${item.filePath}:${page.page}`].x1)}pt
@@ -256,7 +247,6 @@ export default function CiphertextPreview({
                       name={`template-${item.filePath}`}
                       checked={templatePages[item.filePath] === page.page}
                       onChange={() => onSetTemplate(item.filePath, page.page)}
-                      onClick={() => onSetTemplate(item.filePath, page.page)}
                     />
                     技术要求列宽设为模板
                   </label>
@@ -269,10 +259,16 @@ export default function CiphertextPreview({
                         name={`rect-template-${item.filePath}`}
                         checked={rectTemplates[item.filePath] === page.page}
                         onChange={() => onSetRectTemplate(item.filePath, page.page)}
-                        onClick={() => onSetRectTemplate(item.filePath, page.page)}
+                        disabled={running || !manualRects[`${item.filePath}:${page.page}`]?.length}
                       />
                       矩形遮盖设为模板
                     </label>
+                    <button className="cipher-link" onClick={() => onClearPage(item.filePath, page.page)}>
+                      清除此页遮盖
+                    </button>
+                    {rectTemplates[item.filePath] === page.page && (
+                      <button className="cipher-link" onClick={() => onSetRectTemplate(item.filePath, 0)}>取消矩形模板</button>
+                    )}
                   </>
                 )}
                 <button
@@ -287,6 +283,7 @@ export default function CiphertextPreview({
           <input
             className="cipher-preview-scroll"
             type="range"
+            aria-label="预览页码"
             min={1}
             max={totalPages[item.filePath] ?? 1}
             value={pageCursors[item.filePath] ?? 1}
@@ -296,6 +293,6 @@ export default function CiphertextPreview({
           />
         </div>
       ))}
-    </section>
+    </fieldset>
   )
 }

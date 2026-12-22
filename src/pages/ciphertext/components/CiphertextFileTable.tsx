@@ -6,10 +6,14 @@ const STATUS_TEXT: Record<CiphertextFileItem['status'], string> = {
   running: '处理中',
   done: '已完成',
   error: '失败',
+  skipped: '未命中，未输出',
+  warning: '已输出，需复核',
+  cancelled: '已取消',
 }
 
 interface FileTableProps {
   files: CiphertextFileItem[]
+  running: boolean
   showInFolder: (path: string) => Promise<void>
   onRework: (path: string) => void
   onRemove: (path: string) => void
@@ -32,6 +36,7 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
               <button
                 className="cipher-remove"
                 title="移除这个文件"
+                disabled={model.running}
                 onClick={(event) => {
                   event.preventDefault()
                   model.onRemove(file.path)
@@ -42,7 +47,7 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
               <span className={`cipher-status is-${file.status}`}>
                 {STATUS_TEXT[file.status]}
               </span>
-              {file.status === 'done' && (
+              {['done', 'warning', 'skipped'].includes(file.status) && (
                 <span className="cipher-summary">
                   共 {file.pages.length} 页 · 遮盖 {modified} 页
                 </span>
@@ -58,15 +63,16 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
                   打开输出位置
                 </button>
               )}
-              {file.status === 'done' && (
+              {['done', 'warning', 'skipped'].includes(file.status) && (
                 <button
                   className="cipher-link"
+                  disabled={model.running}
                   onClick={(event) => {
                     event.preventDefault()
                     model.onRework(file.path)
                   }}
                 >
-                  重新处理
+                  重新排队
                 </button>
               )}
             </summary>

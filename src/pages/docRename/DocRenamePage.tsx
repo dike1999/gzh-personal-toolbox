@@ -20,7 +20,8 @@ export default function DocRenamePage() {
     <div className="doc-rename-page">
       <DocRenameToolbar model={model} />
 
-      {(model.running || model.rows.length > 0) && (
+      {model.cancelled && <div className="doc-run-stage" role="status">已取消，保留已完成的文件</div>}
+      {!model.cancelled && (model.running || model.rows.length > 0) && (
         <div className="doc-run-stage">
           <RunTimeline
             stages={STAGES}
@@ -49,6 +50,7 @@ export default function DocRenamePage() {
 
       <DocRenameTable
         rows={model.rows}
+        pending={model.pending}
         running={model.running}
         current={model.progress.current}
         onPickFiles={model.pickFiles}

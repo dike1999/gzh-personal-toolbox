@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useToolTask } from '../../hooks/useToolTask'
+import { usePreference } from '../../hooks/usePreference'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   SpArchivePreview,
   SpArchiveRunResult,
@@ -30,6 +32,9 @@ export interface SpArchiveModel {
   setWriteBack: (value: boolean) => void
   setEnableArchive: (value: boolean) => void
   setEnableUpload: (value: boolean) => void
+  cancel: () => void
+  canceling: boolean
+  retry: (() => void) | undefined
   run: () => Promise<void>
   showOutput: () => Promise<void>
 }
@@ -41,8 +46,8 @@ export function useSpArchive(): SpArchiveModel {
   const [writeBack, setWriteBack] = useState(false)
   const [configPath, setConfigPath] = useState('')
   const [config, setConfig] = useState<ToolConfigResult | null>(null)
-  const [enableArchive, setEnableArchive] = useState(true)
-  const [enableUpload, setEnableUpload] = useState(true)
+  const [enableArchive, setEnableArchive] = usePreference('sp.archive', true)
+  const [enableUpload, setEnableUpload] = useState(false)
   const [preview, setPreview] = useState<SpArchivePreview | null>(null)
   const [result, setResult] = useState<SpArchiveRunResult | null>(null)
   const [running, setRunning] = useState(false)
@@ -50,37 +55,81 @@ export function useSpArchive(): SpArchiveModel {
   const [error, setError] = useState('')
   const [logs, setLogs] = useState<string[]>([])
   const [stage, setStage] = useState('')
+  const [canceling, setCanceling] = useState(false)
+  const [lastInput, setLastInput] = useState('')
+  const fingerprint = JSON.stringify([excelPath, archiveBase, companyFolder, writeBack, enableArchive, enableUpload])
   const [stageError, setStageError] = useState(false)
 
-  useEffect(() => window.spArchiveApi.onLog((line) => setLogs((prev) => [...prev, line])), [])
+  useEffect(() => window.spArchiveApi.onLog((line) => setLogs((prev) => [...prev.slice(-299), line])), [])
   useEffect(() => window.spArchiveApi.onStage((next) => setStage(next)), [])
-  useEffect(() => {
-    window.spArchiveApi
-      .loadConfig('')
-      .then(applyConfig)
-      .catch(() =>
-        setError('尚未导入用户配置，请先在左侧「应用配置」导入 config.json'),
-      )
+  const seq = useRef(0)
+  const loadSummary = useCallback(async (folder: string, manualPath?: string) => {
+    const ticket = ++seq.current
+    setLoading(true)
+    setExcelPath('')
+    setPreview(null)
+    setResult(null)
+    setError('')
+    try {
+      const found = manualPath ? { path: manualPath, canceled: false } : await window.spArchiveApi.findTodaySummary(folder)
+      if (ticket !== seq.current) return
+      if (found.canceled) {
+        setError('未找到当天汇总，请手动选择 Excel')
+        return
+      }
+      const data = await window.spArchiveApi.preview(found.path)
+      if (ticket !== seq.current) return
+      setPreview(data)
+      setExcelPath(found.path)
+    } catch (loadError) {
+      if (ticket !== seq.current) return
+      setError((loadError as Error).message)
+    } finally {
+      if (ticket === seq.current) setLoading(false)
+    }
   }, [])
 
-  async function applyConfig(next: ToolConfigResult) {
+  const applyConfig = useCallback(async (next: ToolConfigResult) => {
+    setError('')
+    setResult(null)
     setConfig(next)
     setConfigPath(next.configPath)
     setArchiveBase(next.profile.archiveBasePrefix)
     setCompanyFolder(next.profile.archiveCompanyFolder)
-    const summary = await window.spArchiveApi.findTodaySummary(next.profile.todayFileFolder)
-    if (!summary.canceled) {
-      setExcelPath(summary.path)
-      setLoading(true)
-      try {
-        setPreview(await window.spArchiveApi.preview(summary.path))
-      } catch (loadError) {
-        setError((loadError as Error).message)
-      } finally {
-        setLoading(false)
+    await loadSummary(next.profile.todayFileFolder)
+  }, [loadSummary])
+
+  const pendingChange = useRef(false)
+  const initialized = useRef(false)
+  useEffect(() => {
+    let current = true
+    let generation = 0
+    function reload() {
+      if (running) {
+        pendingChange.current = true
+        return
       }
+      pendingChange.current = false
+      const version = ++generation
+      window.spArchiveApi.loadConfig('').then(next => {
+        if (current && generation === version) {
+          initialized.current = true
+          return applyConfig(next)
+        }
+      }).catch(() => {
+        if (!current || generation !== version) return
+        setConfig(null)
+        setConfigPath('')
+        setError('请先在应用配置中导入用户配置')
+      })
     }
-  }
+    if (!initialized.current || pendingChange.current) reload()
+    window.addEventListener('toolbox:settings-changed', reload)
+    return () => {
+      current = false
+      window.removeEventListener('toolbox:settings-changed', reload)
+    }
+  }, [applyConfig, running])
 
   async function pickConfig() {
     const picked = await window.spArchiveApi.pickConfig()
@@ -94,30 +143,12 @@ export function useSpArchive(): SpArchiveModel {
 
   async function autoFindSummary() {
     if (!config?.profile.todayFileFolder) return
-    const found = await window.spArchiveApi.findTodaySummary(config.profile.todayFileFolder)
-    if (found.canceled) {
-      setError('今天目录下没有找到当天汇总 Excel')
-      return
-    }
-    setExcelPath(found.path)
-    setPreview(await window.spArchiveApi.preview(found.path))
+    await loadSummary(config.profile.todayFileFolder)
   }
 
   async function pickExcel() {
     const picked = await window.spArchiveApi.pickExcel()
-    if (picked.canceled) return
-    setExcelPath(picked.path)
-    setResult(null)
-    setError('')
-    setLoading(true)
-    try {
-      setPreview(await window.spArchiveApi.preview(picked.path))
-    } catch (loadError) {
-      setPreview(null)
-      setError((loadError as Error).message)
-    } finally {
-      setLoading(false)
-    }
+    if (!picked.canceled) await loadSummary('', picked.path)
   }
 
   async function pickArchiveBase() {
@@ -125,8 +156,36 @@ export function useSpArchive(): SpArchiveModel {
     if (!picked.canceled) setArchiveBase(picked.path)
   }
 
-  async function run() {
+  const failedCount = result?.items.filter(item => item.status.startsWith('存档失败') || item.uploadStatus.startsWith('失败')).length ?? 0
+  const retry = failedCount && !running && lastInput === fingerprint ? () => void run(true) : undefined
+  function cancel() {
+    if (!running || canceling) return
+    setCanceling(true)
+    void window.workspaceApi.cancelLocal('sp-archive').catch(() => {
+      setCanceling(false)
+      setError('无法取消任务，请等待当前操作结束')
+    })
+  }
+  const stages: Record<string, string> = { read: '读取汇总', archive: '本地存档', browser: '打开浏览器', upload: '项目上传', writeback: '写出结果' }
+  useToolTask('sp-archive', {
+    running, retry, cancel: canceling ? undefined : cancel,
+    detail: canceling ? '等待当前步骤结束' : stages[stage],
+    outcome: stageError ? (error.includes('任务已取消') ? 'cancelled' : 'failed')
+      : failedCount ? (failedCount === result?.items.length ? 'failed' : 'partial')
+      : !result?.items.length ? 'skipped' : 'success',
+  })
+
+  async function run(retryFailed = false) {
     if (running || !excelPath || !archiveBase || !configPath) return
+    if (loading || !preview || (!enableUpload && !enableArchive)) return
+    if ((writeBack || enableUpload) && !window.confirm([
+      enableUpload && (retryFailed ? '将重试上传失败的项目，请确认远端没有重复文件。' : '将上传选定汇总中的项目文件。'),
+      writeBack && '将备份并回写原 Excel。',
+      '确认执行？',
+    ].filter(Boolean).join('\\n'))) return
+    setLastInput(fingerprint)
+    setCanceling(false)
+    setResult(null)
     setRunning(true)
     setStage('read')
     setStageError(false)
@@ -140,6 +199,7 @@ export function useSpArchive(): SpArchiveModel {
           companyFolder,
           writeBack,
           configPath,
+          retryFailed,
           enableArchive,
           enableUpload,
         }),
@@ -148,6 +208,7 @@ export function useSpArchive(): SpArchiveModel {
       setStageError(true)
       setError((runError as Error).message)
     } finally {
+      setCanceling(false)
       setRunning(false)
     }
   }
@@ -183,7 +244,10 @@ export function useSpArchive(): SpArchiveModel {
     setWriteBack,
     setEnableArchive,
     setEnableUpload,
-    run,
+    run: () => run(),
+    retry,
+    cancel,
+    canceling,
     showOutput,
   }
 }

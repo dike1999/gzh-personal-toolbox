@@ -1,3 +1,4 @@
+import { moveDocument } from '../rename/service'
 import { promises as fs } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
@@ -5,6 +6,7 @@ import path from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { Workbook } from 'exceljs'
 import type {
+  RenameItemResult,
   DocRenameFileInfo,
   DocRenamePageCheck,
   DocRenamePickResult,
@@ -61,8 +63,9 @@ async function uniqueTargetPath(dir: string, name: string): Promise<string> {
     const suffix = attempt === 0 ? '' : `_${attempt}`
     const candidate = path.join(dir, `${base}${suffix}${ext}`)
     try {
-      await fs.access(candidate)
-    } catch {
+      await fs.lstat(candidate)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       return candidate
     }
   }
@@ -109,8 +112,8 @@ async function findFolderReferenceName(folderPath: string): Promise<string | nul
   return candidates[0]?.base ?? null
 }
 
-async function renameFolders(folderPaths: string[]): Promise<Array<{ from: string; to: string }>> {
-  const renamed: Array<{ from: string; to: string }> = []
+async function renameFolders(folderPaths: string[]): Promise<RenameItemResult[]> {
+  const renamed: RenameItemResult[] = []
   const sorted = [...new Set(folderPaths)].sort((a, b) => {
     const depth = b.split(path.sep).length - a.split(path.sep).length
     return depth !== 0 ? depth : a.localeCompare(b)
@@ -124,16 +127,9 @@ async function renameFolders(folderPaths: string[]): Promise<Array<{ from: strin
       const parent = path.dirname(folder)
       const target = path.join(parent, targetName)
       if (path.resolve(folder) === path.resolve(target)) continue
-      try {
-        await fs.access(target)
-        continue
-      } catch {
-        // target does not exist
-      }
-      await fs.rename(folder, target)
-      renamed.push({ from: folder, to: target })
+      renamed.push(await moveDocument({ from: folder, to: target, folder: true }, false, true))
     } catch {
-      // ignore individual folder failures
+      renamed.push({ from: folder, to: '', folder: true, ok: false, message: '无法访问目录' })
     }
   }
   return renamed
@@ -423,6 +419,8 @@ export function registerDocRenameIpc(): void {
       const items: DocRenameRenameItem[] = []
       for (const item of targets as Array<{ from: string; toName: string }>) {
         try {
+          if (!path.isAbsolute(item.from) || path.resolve(item.from) !== item.from ||
+            !SUPPORTED_EXTS.has(path.extname(item.from).toLowerCase())) throw new Error('文件类型或路径不支持')
           const dir = path.dirname(item.from)
           if (path.resolve(item.from) === path.resolve(dir, sanitizeFileName(item.toName))) {
             items.push({
@@ -434,14 +432,14 @@ export function registerDocRenameIpc(): void {
             continue
           }
           const target = await uniqueTargetPath(dir, item.toName)
-          await fs.rename(item.from, target)
-          items.push({ from: item.from, to: target, ok: true, finalName: path.basename(target) })
+          const moved = await moveDocument({ from: item.from, to: target })
+          items.push({ ...moved, finalName: moved.ok ? path.basename(target) : undefined })
         } catch (error) {
           items.push({
             from: item.from,
             to: item.toName,
             ok: false,
-            message: (error as Error).message,
+            message: '无法创建目标名称，请检查文件夹权限',
           })
         }
       }

@@ -1,33 +1,26 @@
-import { useEffect, useState } from 'react'
-import type { CSSProperties, ReactElement } from 'react'
-import './ToolRail.css'
+import TaskCenter from './TaskCenter'
+import { taskLabels, useTasks } from '../hooks/useToolTask'
+import { useState } from 'react'
 import {
-  ArchiveBoxIcon,
-  DocumentRenameIcon,
-  LockIcon,
-  MailDraftIcon,
-  PanelIcon,
-  PencilIcon,
-  PrintIcon,
-  SearchIcon,
-  StampIcon,
-  ThemeIcon,
-  ToolboxMark,
-} from './icons'
-import settingIcon from '../assets/setting.png'
+  Archive, FilePenLine, GripVertical, Layers, LockKeyhole, Mail, Monitor, Moon,
+  PanelLeftClose, PanelLeftOpen, PencilLine, Printer, Search, Settings2, Stamp, Sun,
+} from 'lucide-react'
+import './ToolRail.css'
 import type { ThemeName, ToolDefinition, ToolId } from '../shared/tools'
 import { THEMES } from '../shared/tools'
 
-const TOOL_ICONS: Record<ToolId, () => ReactElement> = {
-  'doc-rename': DocumentRenameIcon,
-  'sp-archive': ArchiveBoxIcon,
-  'email-draft': MailDraftIcon,
-  'app-config': () => <img className="settings-icon" src={settingIcon} alt="" />,
-  'virtual-print': PrintIcon,
-  ciphertext: LockIcon,
-  'auto-rename': PencilIcon,
-  'auto-watermark': StampIcon,
+const TOOL_ICONS = {
+  'doc-rename': FilePenLine,
+  'sp-archive': Archive,
+  'email-draft': Mail,
+  'app-config': Settings2,
+  'virtual-print': Printer,
+  ciphertext: LockKeyhole,
+  'auto-rename': PencilLine,
+  'auto-watermark': Stamp,
 }
+
+const THEME_ICONS = { light: Sun, dark: Moon, system: Monitor }
 
 const AVAILABLE_TOOLS: ToolId[] = [
   'doc-rename',
@@ -43,7 +36,6 @@ const AVAILABLE_TOOLS: ToolId[] = [
 interface ToolRailProps {
   tools: ToolDefinition[]
   activeToolId: ToolId
-  disabled: boolean
   collapsed: boolean
   theme: ThemeName
   onSelect: (id: ToolId) => void
@@ -57,7 +49,6 @@ interface ToolRailProps {
 export default function ToolRail({
   tools,
   activeToolId,
-  disabled,
   collapsed,
   theme,
   onSelect,
@@ -67,23 +58,9 @@ export default function ToolRail({
   onExpand,
   onOpenPalette,
 }: ToolRailProps) {
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+  const tasks = useTasks()
   const [draggingId, setDraggingId] = useState<ToolId | null>(null)
   const [dropTargetId, setDropTargetId] = useState<ToolId | null>(null)
-
-  const activeTheme = THEMES.find((item) => item.id === theme) ?? THEMES[0]
-
-  useEffect(() => {
-    if (!settingsOpen) return
-    function handleOutsideClick(event: MouseEvent) {
-      if (!(event.target as Element).closest('.settings-wrap')) {
-        setSettingsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleOutsideClick)
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
-  }, [settingsOpen])
 
   function handleDrop(targetId: ToolId) {
     if (!draggingId || draggingId === targetId) {
@@ -105,36 +82,28 @@ export default function ToolRail({
   return (
     <aside className={`tool-rail${collapsed ? ' is-collapsed' : ''}`}>
       <div className="rail-brand">
-        {collapsed ? (
-          <button
-            className="rail-expand-inline"
-            onClick={onExpand}
-            title="展开侧边栏"
-            aria-label="展开侧边栏"
-          >
-            <PanelIcon />
-          </button>
-        ) : (
-          <>
-            <span className="rail-mark">
-              <ToolboxMark />
-            </span>
-            <span className="rail-name">GZH · 个人工具箱</span>
-            <button className="rail-collapse" onClick={onCollapse} title="收起侧边栏">
-              <PanelIcon />
-            </button>
-          </>
-        )}
+        {!collapsed && <>
+          <span className="rail-mark"><Layers size={22} /></span>
+          <span className="rail-name">GZH 工具箱</span>
+        </>}
+        <button
+          className="rail-collapse" onClick={collapsed ? onExpand : onCollapse}
+          title={collapsed ? '展开侧边栏' : '收起侧边栏'}
+          aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+        >
+          {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={17} />}
+        </button>
       </div>
-
-      <button className="rail-command" onClick={onOpenPalette} title="打开命令面板">
-        <SearchIcon />
-        <span className="rail-command-label">搜索或跳转</span>
-        <kbd>⌘K</kbd>
+      <button className="rail-command" onClick={onOpenPalette} title="打开命令面板" aria-label="搜索工具">
+        <Search size={16} />
+        {!collapsed && <><span>搜索工具</span><kbd>{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></>}
       </button>
+      {!collapsed && <div className="rail-section">全部工具<span>{tools.length}</span></div>}
 
       <nav className="tool-nav" aria-label="小工具列表">
-        {tools.map((tool, index) => {
+        {tools.map((tool) => {
+          const task = tasks.find(t => t.tool === tool.id)
+          const Icon = TOOL_ICONS[tool.id]
           const active = tool.id === activeToolId
           const open = AVAILABLE_TOOLS.includes(tool.id)
           const dragging = tool.id === draggingId
@@ -146,12 +115,11 @@ export default function ToolRail({
                 dragging ? ' is-dragging' : ''
               }${dropTarget ? ' is-drop-target' : ''}`}
               onClick={() => onSelect(tool.id)}
-              disabled={disabled}
+              disabled={!open}
               aria-current={active ? 'page' : undefined}
               aria-label={collapsed ? tool.name : undefined}
               title={collapsed ? tool.name : undefined}
-              style={{ '--nav-index': index } as CSSProperties}
-              draggable={!disabled}
+              draggable={open}
               onDragStart={(event) => {
                 setDraggingId(tool.id)
                 event.dataTransfer.effectAllowed = 'move'
@@ -175,85 +143,31 @@ export default function ToolRail({
                 setDropTargetId(null)
               }}
             >
-              <span className="tool-entry-icon">{TOOL_ICONS[tool.id]()}</span>
-              <span className="tool-entry-index">{String(index + 1).padStart(2, '0')}</span>
-              <span className="tool-entry-name">{tool.name}</span>
+              <Icon size={18} strokeWidth={1.8} />
+              {!collapsed && <>
+                <span className="tool-entry-name">{tool.name}</span>
+                {task ? <span className={'rail-task is-' + task.state} title={taskLabels[task.state]}>
+                  {task.state === 'running' && task.total ? Math.floor(100 * (task.done ?? 0) / task.total) + '%' : taskLabels[task.state]}
+                </span> : <GripVertical className="rail-grip" size={14} aria-hidden="true" />}
+              </>}
               {!open && <span className="tool-entry-state">待开放</span>}
             </button>
           )
         })}
       </nav>
 
-      <div className="rail-live">
-        <span className="rail-live-dot" />
-        <span>本地工作台</span>
-        <span className="rail-live-state">就绪</span>
-      </div>
-
-      <div
-        className="settings-wrap"
-        onMouseEnter={() => setSettingsOpen(true)}
-        onMouseLeave={() => {
-          setSettingsOpen(false)
-          setThemeMenuOpen(false)
-        }}
-      >
-        <button
-          className={`settings-trigger${settingsOpen ? ' is-open' : ''}`}
-          onClick={() => setSettingsOpen(true)}
-          aria-expanded={settingsOpen}
-          title={collapsed ? '设置' : undefined}
-          aria-label={collapsed ? '设置' : undefined}
-        >
-          <img className="settings-icon" src={settingIcon} alt="" />
-          <span className="settings-label">设置</span>
-        </button>
-
-        {settingsOpen && (
-          <div className="settings-menu">
-            <div
-              className="settings-theme"
-              onMouseEnter={() => setThemeMenuOpen(true)}
-              onMouseLeave={() => setThemeMenuOpen(false)}
-            >
-              <button
-                className="settings-row"
-                onClick={() => setThemeMenuOpen((prev) => !prev)}
-                aria-expanded={themeMenuOpen}
-              >
-                <span className="settings-row-label">
-                  <ThemeIcon />
-                  主题
-                </span>
-                <span className="settings-row-value">
-                  {activeTheme.label}
-                  <span
-                    className={`settings-chevron${themeMenuOpen ? ' is-open' : ''}`}
-                    aria-hidden="true"
-                  />
-                </span>
-              </button>
-
-              {themeMenuOpen && (
-                <div className="settings-sub">
-                  {THEMES.map((item) => (
-                    <button
-                      key={item.id}
-                      className={`settings-option${item.id === theme ? ' is-active' : ''}`}
-                      onClick={() => {
-                        onThemeChange(item.id)
-                        setThemeMenuOpen(false)
-                      }}
-                    >
-                      <span>{item.label}</span>
-                      {item.id === theme && <span aria-hidden="true">✓</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+      <TaskCenter collapsed={collapsed} select={onSelect} />
+      <div className="rail-themes" role="group" aria-label="外观">
+        {THEMES.map(({ id, label }) => {
+          const Icon = THEME_ICONS[id]
+          return (
+            <button key={id} aria-pressed={theme === id} title={label} aria-label={label}
+              onClick={() => onThemeChange(id)}>
+              <Icon size={16} />
+              {!collapsed && <span>{id === 'system' ? '系统' : label}</span>}
+            </button>
+          )
+        })}
       </div>
     </aside>
   )

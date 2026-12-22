@@ -1,0 +1,49 @@
+.pdf-queue {
+  font-size: 12px;
+  color: var(--color-ink-2);
+  min-width: 0;
+  flex: none;
+}
+.pdf-queue ul { list-style: none; max-height: min(20vh, 160px); padding: 0; margin: 0; overflow: auto; }
+.pdf-queue li, .pdf-queue-tools, .pdf-queue-tools label, .pdf-queue button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pdf-queue button, .pdf-queue select, .pdf-queue-tools label {
+  padding: 4px 6px;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border-radius: 5px;
+}
+.pdf-queue li { border-radius: 5px; padding: 2px; gap: 2px; }
+.pdf-queue-tools { flex-wrap: wrap; margin-block: 6px; padding-inline: 2px; }
+.pdf-queue input { accent-color: var(--color-accent); }
+.pdf-queue li button:first-of-type, .pdf-queue-tools label, .pdf-queue li span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.pdf-queue li span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pdf-queue small { font-size: 11px; color: var(--color-muted); white-space: nowrap; }
+.pdf-queue .ok { color: var(--color-ok); }
+.pdf-queue .error { color: var(--color-bad); }
+.pdf-queue .pdf-queue-tools label { min-width: 90px; border: 1px solid var(--color-rule); }
+.pdf-queue input[type=search] { background: transparent; color: inherit; border: 0; flex: 1; min-width: 0; }
+.pdf-queue button:not(:disabled):hover, .pdf-queue button[aria-pressed=true], .pdf-queue li:has([aria-current=true]) {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.pdf-queue button:disabled { cursor: default; opacity: .55; }
+.pdf-context {
+  position: fixed;
+  z-index: var(--z-dropdown);
+  padding: 6px;
+  background: var(--color-float);
+  box-shadow: var(--shadow-float);
+  border-radius: var(--radius-part);
+  border: 1px solid var(--color-rule);
+}
+.pdf-context button { width: 100%; padding: 8px; }

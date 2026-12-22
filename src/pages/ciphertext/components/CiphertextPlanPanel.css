@@ -22,6 +22,7 @@
 
 .cipher-plan-badges {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -31,12 +32,6 @@
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-size: 10.5px;
-}
-
-.cipher-plan-recommend {
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--color-ink-2);
 }
 
 .cipher-plan-grid {

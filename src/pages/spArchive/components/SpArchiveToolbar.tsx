@@ -5,7 +5,7 @@ export default function SpArchiveToolbar({ model }: { model: SpArchiveModel }) {
   return (
     <header className="sp-header">
       <div className="sp-banner">
-        自动登录内网 SSO，将文件上传到 RA Process 对应项目文件夹
+        SP 存档
       </div>
       <div className="sp-path-row">
         <span className="sp-path" title={model.configPath}>
@@ -71,10 +71,14 @@ export default function SpArchiveToolbar({ model }: { model: SpArchiveModel }) {
         <button
           className="sp-btn sp-btn-primary"
           onClick={model.run}
-          disabled={model.running || !model.excelPath || !model.archiveBase || !model.configPath}
+          disabled={model.loading || model.running || !model.preview || !model.excelPath || !model.archiveBase || !model.configPath || (!model.enableArchive && !model.enableUpload)}
         >
-          {model.running ? '正在执行…' : '开始存档并上传'}
+          {model.running ? '正在执行…' : model.enableUpload ? (model.enableArchive ? '存档并上传' : '上传') : '本地存档'}
         </button>
+        {model.running && <button className="sp-btn" disabled={model.canceling} onClick={model.cancel}>
+          {model.canceling ? '正在取消…' : '取消'}
+        </button>}
+        {model.retry && <button className="sp-btn" onClick={model.retry}>重试失败项</button>}
       </div>
     </header>
   )

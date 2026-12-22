@@ -5,7 +5,7 @@ export default function EmailDraftToolbar({ model }: { model: EmailDraftModel })
   return (
     <header className="ed-header">
       <div className="ed-banner">
-        自动导出线上业务报表，并通过 Outlook COM 创建草稿（不自动发送）
+        邮件草稿
       </div>
       <div className="ed-grid">
         <div className="ed-field">
@@ -16,25 +16,25 @@ export default function EmailDraftToolbar({ model }: { model: EmailDraftModel })
           </span>
         </div>
         <div className="ed-field">
-          <button className="ed-btn" onClick={model.pickTracking}>选择业务报表 Excel</button>
+          <button className="ed-btn" disabled={model.running} onClick={model.pickTracking}>选择业务报表 Excel</button>
           <span className="ed-path" title={model.trackingPath}>
             {model.trackingPath || '未选择'}
           </span>
         </div>
         <div className="ed-field">
-          <button className="ed-btn" onClick={model.pickLookup}>选择查找关系表</button>
+          <button className="ed-btn" disabled={model.running} onClick={model.pickLookup}>选择查找关系表</button>
           <span className="ed-path" title={model.lookupPath}>
             {model.lookupPath || '未选择'}
           </span>
         </div>
         <div className="ed-field">
-          <button className="ed-btn" onClick={model.pickTodayFolder}>选择当天文件目录</button>
+          <button className="ed-btn" disabled={model.running} onClick={model.pickTodayFolder}>选择当天文件目录</button>
           <span className="ed-path" title={model.todayFolder}>
             {model.todayFolder || '未选择'}
           </span>
         </div>
         <div className="ed-field">
-          <button className="ed-btn" onClick={model.pickOutputDir}>选择草稿输出目录</button>
+          <button className="ed-btn" disabled={model.running} onClick={model.pickOutputDir}>选择草稿输出目录</button>
           <span className="ed-path" title={model.outputDir}>
             {model.outputDir || '未选择'}
           </span>
@@ -97,8 +97,12 @@ export default function EmailDraftToolbar({ model }: { model: EmailDraftModel })
             !model.outputDir
           }
         >
-          {model.running ? '正在生成草稿…' : '执行并生成草稿'}
+          {model.running ? '正在处理…' : model.createOutlookDrafts ? '创建草稿' : model.exportEmlBackup ? '导出 EML' : '生成汇总'}
         </button>
+        {model.running && <button className="ed-btn" disabled={model.canceling} onClick={model.cancel}>
+          {model.canceling ? '正在取消…' : '取消'}
+        </button>}
+        {model.retry && <button className="ed-btn" onClick={model.retry}>重试失败项</button>}
       </div>
     </header>
   )

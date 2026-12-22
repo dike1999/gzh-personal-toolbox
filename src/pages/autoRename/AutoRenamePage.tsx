@@ -1,3 +1,7 @@
+import RenameHistory from '../../components/RenameHistory'
+import './components/RenameTemplateBar.css'
+import './components/RenameRuleEditor.css'
+import './components/RenameSmartPanel.css'
 import './AutoRenamePage.css'
 import { useAutoRename } from './useAutoRename'
 import RenamePreviewTable from './components/RenamePreviewTable'
@@ -8,19 +12,21 @@ import RenameTemplateBar from './components/RenameTemplateBar'
 export default function AutoRenamePage() {
   const model = useAutoRename()
   const changedRows = model.preview.filter((row) => row.changed)
-  const executable = changedRows.filter((row) => model.selected[row.from]).length
+  const executable = changedRows.filter((row) => model.selected[row.from] && !model.conflicts[row.from]).length
 
   return (
     <div className="rename-page">
       <header className="rename-header">
         <div className="submode-tabs">
           <button
+            disabled={model.running}
             className={model.submode === 'rules' ? 'is-active' : ''}
             onClick={() => model.setSubmode('rules')}
           >
             规则重命名
           </button>
           <button
+            disabled={model.running}
             className={model.submode === 'smart' ? 'is-active' : ''}
             onClick={() => model.setSubmode('smart')}
           >
@@ -29,11 +35,12 @@ export default function AutoRenamePage() {
         </div>
 
         <div className="rename-source">
+          <RenameHistory history={model.history} running={model.running} />
           <button className="btn-clear" onClick={model.pickFiles} disabled={model.running}>
-            选择文件
+            {model.files.length ? '追加文件' : '选择文件'}
           </button>
           <button className="btn-clear" onClick={model.pickFolder} disabled={model.running}>
-            选择文件夹
+            {model.files.length ? '追加文件夹' : '选择文件夹'}
           </button>
           {model.files.length > 0 && (
             <button className="status-link" onClick={model.clearFiles} disabled={model.running}>
@@ -57,6 +64,10 @@ export default function AutoRenamePage() {
 
             <RenamePreviewTable
               rows={model.preview}
+              conflicts={model.conflicts}
+              running={model.running}
+              checking={model.checking}
+              recheck={model.recheck}
               selected={model.selected}
               onToggle={model.toggleRow}
               onToggleAll={model.toggleAll}
@@ -70,19 +81,24 @@ export default function AutoRenamePage() {
           </div>
 
           <footer className="rename-foot">
+            {model.running && <>
+              <span className="rename-result" role="status">{model.progress}</span>
+              <button className="btn-clear" onClick={model.cancel}>取消</button>
+            </>}
+            {!!model.result?.failed && !model.running && <button className="btn-clear" onClick={model.retry}>重试失败项</button>}
             {model.error && <span className="rename-error">{model.error}</span>}
             {model.result && (
               <span className="rename-result">
-                已重命名 {model.result.renamed} / {model.result.total}
+                {model.result.total > model.result.items.length && '已取消 · '}已重命名 {model.result.renamed} / {model.result.total}
                 {model.result.failed > 0 ? ` · 失败 ${model.result.failed}` : ''}
               </span>
             )}
             <button
               className="btn-primary"
               onClick={model.execute}
-              disabled={model.running || executable === 0}
+              disabled={model.running || model.checking || executable === 0 || !model.history.ready || model.history.undoing}
             >
-              {model.running ? '正在重命名…' : `执行重命名（${executable}）`}
+              {model.running ? '正在重命名…' : model.checking ? '正在预检…' : `执行重命名（${executable}）`}
             </button>
           </footer>
         </>

@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { ArrowDownAZ, ArrowUpAZ, RefreshCw } from 'lucide-react'
+import './RenamePreviewTable.css'
 import type { RenamePreviewRow } from '../useAutoRename'
 
 function diffParts(before: string, after: string) {
@@ -27,6 +30,10 @@ function diffParts(before: string, after: string) {
 
 interface RenamePreviewTableProps {
   rows: RenamePreviewRow[]
+  running: boolean
+  conflicts: Record<string, string>
+  checking: boolean
+  recheck: () => void
   selected: Record<string, boolean>
   onToggle: (from: string) => void
   onToggleAll: (checked: boolean) => void
@@ -35,14 +42,22 @@ interface RenamePreviewTableProps {
 }
 
 export default function RenamePreviewTable({
-  rows,
+  rows, running, checking, conflicts, recheck,
   selected,
   onToggle,
   onToggleAll,
   onUsePrefix,
   onUseSuffix,
 }: RenamePreviewTableProps) {
-  const allChecked = rows.length > 0 && rows.every((row) => selected[row.from])
+  const [order, setOrder] = useState(0)
+  const [query, setQuery] = useState('')
+  const [onlyConflict, setOnlyConflict] = useState(false)
+  const visible = rows.filter(row => (!onlyConflict || conflicts[row.from]) &&
+    (row.fromName + row.toName).toLowerCase().includes(query.trim().toLowerCase()))
+  if (order) visible.sort((a, b) => order * a.fromName.localeCompare(b.fromName, 'zh-CN', { numeric: true }))
+  const changed = rows.filter(row => row.changed)
+  const allChecked = !!changed.length && changed.every(row => selected[row.from])
+  const count = changed.filter(row => selected[row.from] && !conflicts[row.from]).length
 
   return (
     <section className="rename-preview">
@@ -50,14 +65,26 @@ export default function RenamePreviewTable({
         <label className="preview-check-all">
           <input
             type="checkbox"
+            disabled={running || !changed.length}
             checked={allChecked}
             onChange={(event) => onToggleAll(event.target.checked)}
           />
           <span>全选</span>
         </label>
-        <span className="preview-count">
-          {rows.filter((row) => row.changed).length} 个文件将改名
-        </span>
+        <input aria-label="搜索文件名" className="rename-search" placeholder="搜索文件名" value={query}
+          onChange={event => setQuery(event.target.value)} />
+        <button className="status-link" aria-pressed={onlyConflict} onClick={() => setOnlyConflict(!onlyConflict)}>
+          {onlyConflict ? '全部' : `冲突 ${Object.keys(conflicts).length}`}
+        </button>
+        <button className="icon-btn" aria-label="按文件名排序" aria-pressed={!!order}
+          title={order === 1 ? '降序' : order ? '恢复导入顺序' : '升序'}
+          onClick={() => setOrder(order === 0 ? 1 : order === 1 ? -1 : 0)}>
+          {order === 1 ? <ArrowUpAZ size={15} /> : <ArrowDownAZ size={15} />}
+        </button>
+        <button className="icon-btn" title="重新预检" disabled={running || checking} onClick={recheck}>
+          <RefreshCw size={14} />
+        </button>
+        <span className="preview-count">{checking ? '预检中' : `可执行 ${count}`}</span>
       </header>
 
       {rows.length === 0 ? (
@@ -68,7 +95,8 @@ export default function RenamePreviewTable({
       ) : (
         <div className="preview-table">
           <ul className="preview-list">
-            {rows.map((row) => {
+            {!visible.length && <li className="preview-empty">没有匹配的文件</li>}
+            {visible.map((row) => {
               const diff = diffParts(row.fromName, row.toName)
               return (
               <li key={row.from} className={`preview-row${row.changed ? ' is-changed' : ''}`}>
@@ -76,7 +104,7 @@ export default function RenamePreviewTable({
                   type="checkbox"
                   checked={Boolean(selected[row.from])}
                   onChange={() => onToggle(row.from)}
-                  disabled={!row.changed}
+                  disabled={running || !row.changed}
                 />
                 <div className="preview-pair">
                   <div className="preview-line">
@@ -87,7 +115,7 @@ export default function RenamePreviewTable({
                       {diff.beforeSuffix}
                     </span>
                     <button
-                      className="preview-prefix-btn"
+                      className="preview-prefix-btn" disabled={running}
                       title="先在“前”文件名中选中一段文字，再点这里作为去除前缀"
                       onClick={() => {
                         const selected = window.getSelection()?.toString().trim()
@@ -97,7 +125,7 @@ export default function RenamePreviewTable({
                       选为前缀
                     </button>
                     <button
-                      className="preview-prefix-btn"
+                      className="preview-prefix-btn" disabled={running}
                       title="先在“前”文件名中选中一段文字，再点这里作为去除后缀"
                       onClick={() => {
                         const selected = window.getSelection()?.toString()
@@ -107,7 +135,7 @@ export default function RenamePreviewTable({
                       选为后缀
                     </button>
                   </div>
-                  <span className="preview-arrow">↓</span>
+                  {conflicts[row.from] && <span className="rename-error">{conflicts[row.from]}</span>}
                   <div className="preview-line">
                     <span className="preview-label">后</span>
                     <span className="preview-after" title={row.to}>

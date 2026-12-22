@@ -2,23 +2,21 @@ import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
-import { PdfProcessError, inspectPdf, processPdfTo } from './pdf/processor'
+import { PdfProcessError, inspectPdf } from './pdf/processor'
 import type {
-  PdfBatchItem,
   PdfBatchResponse,
   PdfFileInfo,
   PdfFolderPickResult,
   PdfInspectResponse,
   PdfOutputOptions,
-  RenameItemResult,
-  RenamePair,
-  RenameResponse,
   WatermarkOptions,
   WatermarkResponse,
 } from '../src/shared/types'
-import { runWatermarkBatch } from './pdf/watermark'
+import { runPdfBatch } from './pdf/batch'
 import { registerDocRenameIpc } from './docRename'
+import { renameBatch } from './rename/service'
 import { registerLocalToolsIpc } from './localTools'
+import { registerWorkspace } from './workspace'
 import { registerAppConfigIpc } from './appConfig'
 import { registerCiphertextIpc } from './ciphertext'
 
@@ -47,6 +45,7 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
   : RENDERER_DIST
 
 let win: BrowserWindow | null = null
+registerWorkspace(() => win)
 
 function createWindow() {
   win = new BrowserWindow({
@@ -67,6 +66,18 @@ function createWindow() {
     },
   })
 
+  win.webContents.on('will-prevent-unload', event => {
+    if (!win) return
+    const response = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: '仍有任务正在执行',
+      detail: '关闭窗口会中断处理，已完成的操作将保留。',
+      buttons: ['继续处理', '关闭窗口'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (response === 1) event.preventDefault()
+  })
   win.on('closed', () => {
     win = null
   })
@@ -166,39 +177,54 @@ ipcMain.handle('pdf:pick-output-dir', async (event): Promise<string | null> => {
   return result.canceled ? null : (result.filePaths[0] ?? null)
 })
 
-function sanitizeSuffix(raw: string): string {
-  const cleaned = raw.trim().replace(/[\\/:*?"<>|]/g, '')
-  if (!cleaned) return ''
-  return cleaned.startsWith('-') || cleaned.startsWith('_') ? cleaned : `-${cleaned}`
-}
+const activePdfJobs = new Map<string, AbortController>()
 
-async function resolveOutputPath(
-  inputPath: string,
-  options: PdfOutputOptions,
-): Promise<string> {
-  if (options.outputMode === 'overwrite') return inputPath
+ipcMain.handle('pdf:cancel-batch', (event, kind: unknown) => {
+  if (kind !== 'print' && kind !== 'watermark') return
+  activePdfJobs.get(`${event.sender.id}:${kind}`)?.abort()
+})
 
-  const suffix = sanitizeSuffix(options.suffix)
-  if (!suffix) throw new PdfProcessError('invalid', '请填写输出后缀，例如 -已处理')
-
-  const dir = options.outputDir?.trim() || path.dirname(inputPath)
+async function executeBatch(
+  sender: Electron.WebContents, paths: string[], options: PdfOutputOptions | WatermarkOptions,
+): Promise<PdfBatchResponse> {
+  const kind = 'watermark' in options ? 'watermark' : 'print'
+  const key = `${sender.id}:${kind}`
+  if (activePdfJobs.has(key)) return { ok: false, code: 'invalid', message: '已有任务正在运行' }
+  const controller = new AbortController()
+  const stop = () => controller.abort()
+  sender.once('destroyed', stop)
+  activePdfJobs.set(key, controller)
   try {
-    const stat = await fs.stat(dir)
-    if (!stat.isDirectory()) throw new Error('not a directory')
-  } catch {
-    throw new PdfProcessError('io', '输出文件夹不存在，请重新选择')
+    const result = await runPdfBatch(paths, options, {
+      signal: controller.signal,
+      progress: state => {
+        if (!sender.isDestroyed()) sender.send(kind === 'print' ? 'pdf:batch-progress' : 'watermark:progress', state)
+      },
+      confirm: async (overwrite, count, signed) => {
+        const parent = parentWindow(sender)
+        if (!parent) return { approved: false, backup: false }
+        const action = overwrite ? '覆盖原文件' : '生成副本'
+        const answer = await dialog.showMessageBox(parent, {
+          type: 'warning', title: '确认处理 PDF',
+          message: `将处理 ${count} 份 PDF，${action}`,
+          detail: [
+            overwrite ? '原件将被替换，请确认备份选项。' : '原件将保留。',
+            signed.length ? `${signed.length} 份文件含数字签名，处理后输出文件的原签名将失效。\n${signed.slice(0, 6).join('\n')}${signed.length > 6 ? '\n…' : ''}` : '',
+          ].filter(Boolean).join('\n'),
+          ...(overwrite ? { checkboxLabel: '在原目录保留 .bak.pdf 备份', checkboxChecked: true } : {}),
+          buttons: ['取消', action], defaultId: 0, cancelId: 0,
+        })
+        return { approved: answer.response === 1, backup: answer.checkboxChecked }
+      },
+    })
+    return { ok: true, result }
+  } catch (error) {
+    if (error instanceof PdfProcessError) return { ok: false, code: error.code, message: error.message }
+    return { ok: false, code: 'unknown', message: '任务启动失败，请检查文件和参数' }
+  } finally {
+    sender.removeListener('destroyed', stop)
+    activePdfJobs.delete(key)
   }
-  const base = path.basename(inputPath, path.extname(inputPath))
-  for (let attempt = 0; attempt < 1000; attempt += 1) {
-    const tail = attempt === 0 ? '' : `_${attempt}`
-    const candidate = path.join(dir, `${base}${suffix}${tail}.pdf`)
-    try {
-      await fs.access(candidate)
-    } catch {
-      return candidate
-    }
-  }
-  throw new PdfProcessError('io', '同名输出文件过多，无法生成新文件名')
 }
 
 ipcMain.handle(
@@ -226,56 +252,7 @@ ipcMain.handle(
       outputDir: typeof raw.outputDir === 'string' ? raw.outputDir : '',
     }
 
-    const startedAt = Date.now()
-    const items: PdfBatchItem[] = []
-    const total = inputPaths.length
-
-    event.sender.send('pdf:batch-progress', {
-      done: 0,
-      total,
-      currentName: '',
-    })
-
-    for (const inputPath of inputPaths as string[]) {
-      const inputName = path.basename(inputPath)
-      try {
-        const outputPath = await resolveOutputPath(inputPath, outputOptions)
-        const result = await processPdfTo(inputPath, outputPath)
-        items.push({
-          inputPath,
-          inputName,
-          ok: true,
-          outputPath,
-          result,
-        })
-      } catch (error) {
-        const code =
-          error instanceof PdfProcessError ? error.code : ('unknown' as const)
-        items.push({
-          inputPath,
-          inputName,
-          ok: false,
-          code,
-          message: (error as Error).message,
-        })
-      }
-      event.sender.send('pdf:batch-progress', {
-        done: items.length,
-        total,
-        currentName: inputName,
-      })
-    }
-
-    return {
-      ok: true,
-      result: {
-        total: items.length,
-        succeeded: items.filter((item) => item.ok).length,
-        failed: items.filter((item) => !item.ok).length,
-        items,
-        durationMs: Date.now() - startedAt,
-      },
-    }
+    return executeBatch(event.sender, inputPaths as string[], outputOptions)
   },
 )
 
@@ -304,57 +281,8 @@ ipcMain.handle('app:show-in-folder', async (_event, targetPath: unknown) => {
   }
 })
 
-ipcMain.handle('app:rename', async (_event, pairs: unknown): Promise<RenameResponse> => {
-  if (
-    !Array.isArray(pairs) ||
-    pairs.length === 0 ||
-    pairs.some(
-      (pair) =>
-        typeof pair !== 'object' ||
-        pair === null ||
-        typeof (pair as RenamePair).from !== 'string' ||
-        typeof (pair as RenamePair).to !== 'string' ||
-        !(pair as RenamePair).from ||
-        !(pair as RenamePair).to,
-    )
-  ) {
-    return { ok: false, code: 'invalid', message: '重命名参数不合法' }
-  }
-
-  const items: RenameItemResult[] = []
-
-  for (const pair of pairs as RenamePair[]) {
-    if (pair.from === pair.to) continue
-    try {
-      try {
-        await fs.access(pair.to)
-        items.push({ from: pair.from, to: pair.to, ok: false, message: '目标文件名已存在' })
-        continue
-      } catch {
-        // target does not exist
-      }
-      await fs.rename(pair.from, pair.to)
-      items.push({ from: pair.from, to: pair.to, ok: true })
-    } catch (error) {
-      items.push({
-        from: pair.from,
-        to: pair.to,
-        ok: false,
-        message: (error as Error).message,
-      })
-    }
-  }
-
-  return {
-    ok: true,
-    result: {
-      total: items.length,
-      renamed: items.filter((item) => item.ok).length,
-      failed: items.filter((item) => !item.ok).length,
-      items,
-    },
-  }
-})
+ipcMain.handle('app:preview-rename', (_event, pairs: unknown) => renameBatch(pairs, true))
+ipcMain.handle('app:rename', (_event, pairs: unknown) => renameBatch(pairs))
 
 ipcMain.handle(
   'watermark:run',
@@ -400,21 +328,14 @@ ipcMain.handle(
       return { ok: false, code: 'invalid', message: '请填写自定义页码，例如 1-3,5' }
     }
 
-    try {
-      const result = await runWatermarkBatch(
-        inputPaths as string[],
-        parsed as WatermarkOptions,
-        (done, total, currentName) =>
-          event.sender.send('watermark:progress', { done, total, currentName }),
-      )
-      return { ok: true, result }
-    } catch (error) {
-      return {
-        ok: false,
-        code: 'unknown',
-        message: (error as Error).message,
-      }
+    if (typeof parsed.suffix !== 'string' || typeof parsed.outputDir !== 'string' ||
+        typeof parsed.customPages !== 'string' || typeof parsed.editable !== 'boolean' ||
+        !watermark.dataUrl.startsWith('data:image/png;base64,') ||
+        ![watermark.widthPt, watermark.heightPt, watermark.opacity, watermark.rotation].every(Number.isFinite) ||
+        watermark.widthPt <= 0 || watermark.heightPt <= 0) {
+      return { ok: false, code: 'invalid', message: '请检查水印参数和图片格式' }
     }
+    return executeBatch(event.sender, inputPaths as string[], parsed as WatermarkOptions)
   },
 )
 

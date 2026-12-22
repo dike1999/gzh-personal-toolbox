@@ -52,6 +52,7 @@ export function useAppConfig(): AppConfigModel {
   const [error, setError] = useState('')
 
   function applyResult(next: SensitiveSettingsResult) {
+    window.dispatchEvent(new Event('toolbox:settings-changed'))
     setResult(next)
     setUsername(next.settings.username || '')
     setLegacyText(

@@ -25,6 +25,7 @@ const ciphertextApi: CiphertextApi = {
 contextBridge.exposeInMainWorld('ciphertextApi', ciphertextApi)
 
 const pdfApi: PdfApi = {
+  cancelBatch: (kind) => ipcRenderer.invoke('pdf:cancel-batch', kind),
   pickFiles: () => ipcRenderer.invoke('pdf:pick-files'),
   pickFolder: () => ipcRenderer.invoke('pdf:pick-folder'),
   pickOutputDir: () => ipcRenderer.invoke('pdf:pick-output-dir'),
@@ -38,6 +39,7 @@ const pdfApi: PdfApi = {
     return () => ipcRenderer.removeListener('pdf:batch-progress', listener)
   },
   rename: (pairs: RenamePair[]) => ipcRenderer.invoke('app:rename', pairs),
+  previewRename: (pairs) => ipcRenderer.invoke('app:preview-rename', pairs),
   runWatermark: (inputPaths: string[], options: WatermarkOptions) =>
     ipcRenderer.invoke('watermark:run', inputPaths, options),
   onWatermarkProgress: (handler) => {
@@ -125,3 +127,11 @@ const settingsApi: SettingsApi = {
 }
 
 contextBridge.exposeInMainWorld('settingsApi', settingsApi)
+
+const workspaceApi: import('../src/shared/types').WorkspaceApi = {
+  getHistory: (key) => ipcRenderer.invoke('workspace:history', key),
+  setHistory: (key, content) => ipcRenderer.invoke('workspace:save-history', key, content),
+  readDrop: (paths, documents) => ipcRenderer.invoke('workspace:drop', paths, documents),
+  cancelLocal: (kind) => ipcRenderer.invoke('local-tools:cancel', kind),
+}
+contextBridge.exposeInMainWorld('workspaceApi', workspaceApi)

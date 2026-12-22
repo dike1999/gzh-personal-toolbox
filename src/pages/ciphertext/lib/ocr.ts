@@ -49,7 +49,12 @@ async function getOcr() {
       },
     })
   }
-  return ocrPromise
+  try {
+    return await ocrPromise
+  } catch (error) {
+    ocrPromise = null
+    throw error
+  }
 }
 
 export async function recognizeImage(

@@ -1,3 +1,4 @@
+import WorkspaceEvents from './components/WorkspaceEvents'
 import { useEffect, useState } from 'react'
 import './App.css'
 import ToolRail from './components/ToolRail'
@@ -87,6 +88,7 @@ function App() {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      if (document.querySelector('dialog[open]')) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setPaletteOpen((open) => !open)
@@ -97,15 +99,30 @@ function App() {
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [])
 
+  const pages = {
+    'doc-rename': <DocRenamePage />,
+    'sp-archive': <SpArchivePage />,
+    'email-draft': <EmailDraftPage />,
+    'app-config': <AppConfigPage model={appConfig} />,
+    'auto-rename': <AutoRenamePage />,
+    'auto-watermark': <AutoWatermarkPage />,
+    ciphertext: <CiphertextPage />,
+    'virtual-print': <VirtualPrintPage vm={virtualPrint} />,
+  }
+  const [visited, setVisited] = useState<ToolId[]>(['virtual-print'])
+  function selectTool(id: ToolId) {
+    setVisited(prev => prev.includes(id) ? prev : [...prev, id])
+    setActiveToolId(id)
+  }
+
   return (
     <div className={`app-shell${railCollapsed ? ' is-rail-collapsed' : ''}`}>
       <ToolRail
         tools={orderedTools}
         activeToolId={activeTool.id}
-        disabled={virtualPrint.running}
         collapsed={railCollapsed}
         theme={theme}
-        onSelect={setActiveToolId}
+        onSelect={selectTool}
         onReorder={(order) => {
           setToolOrder(order)
           localStorage.setItem('toolbox.toolOrder', JSON.stringify(order))
@@ -116,27 +133,12 @@ function App() {
         onOpenPalette={() => setPaletteOpen(true)}
       />
 
-      <main className="workspace">
-        {activeTool.id === 'doc-rename' ? (
-          <DocRenamePage />
-        ) : activeTool.id === 'sp-archive' ? (
-          <SpArchivePage />
-        ) : activeTool.id === 'email-draft' ? (
-          <EmailDraftPage />
-        ) : activeTool.id === 'app-config' ? (
-          <AppConfigPage model={appConfig} />
-        ) : activeTool.id === 'auto-rename' ? (
-          <AutoRenamePage />
-        ) : activeTool.id === 'auto-watermark' ? (
-          <AutoWatermarkPage />
-        ) : activeTool.id === 'ciphertext' ? (
-          <CiphertextPage />
-        ) : isVirtualPrint ? (
-          <VirtualPrintPage vm={virtualPrint} />
-        ) : (
-          <div className="blank-page" />
-        )}
-      </main>
+      {visited.map(id => (
+        <main key={id} hidden={activeToolId !== id} className="workspace" data-tool={id}>
+          {pages[id]}
+        </main>
+      ))}
+      <WorkspaceEvents active={activeToolId} select={selectTool} />
 
       {isVirtualPrint && <RunReport vm={virtualPrint} />}
       {isVirtualPrint && <HistoryPanel vm={virtualPrint} />}
@@ -149,7 +151,7 @@ function App() {
         theme={theme}
         railCollapsed={railCollapsed}
         onClose={() => setPaletteOpen(false)}
-        onSelectTool={setActiveToolId}
+        onSelectTool={selectTool}
         onThemeChange={setTheme}
         onToggleRail={() => setRailCollapsed((collapsed) => !collapsed)}
       />

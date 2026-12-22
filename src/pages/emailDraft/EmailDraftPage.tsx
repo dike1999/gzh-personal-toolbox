@@ -45,7 +45,7 @@ export default function EmailDraftPage() {
         <pre className="ed-log">{model.logs.slice(-120).join('\n')}</pre>
       )}
       <footer className="ed-foot">
-        <span className="ed-foot-note">草稿创建完成后请在 Outlook「草稿箱」中检查。</span>
+        <span className="ed-foot-note">{model.createOutlookDrafts ? 'Outlook 草稿箱' : '本地汇总'}</span>
         {stats && (
           <span className="ed-stats">
             文件 {stats.records} · 草稿 {stats.jobs} · 已生成 {stats.created} · 跳过 {stats.skipped}

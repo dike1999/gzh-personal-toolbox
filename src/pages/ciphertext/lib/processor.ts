@@ -1,11 +1,12 @@
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import type { PDFPageProxy } from 'pdfjs-dist'
+import type { PDFPageProxy, PDFDocumentProxy } from 'pdfjs-dist'
 import type {
   CiphertextAssemblePage,
   CiphertextPageResult,
 } from '../../../shared/types'
 import { recognizeImage } from './ocr'
+import { checkCancelled, processPages, resolveWindow } from './batch'
 import type { Box, OcrLine } from './ocr'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
@@ -528,7 +529,6 @@ async function processPage(
   update?: CiphertextAssemblePage
   mode?: 'column' | 'ratio'
 }> {
-  const content = await page.getTextContent()
   if (options.keepPages?.includes(page.pageNumber)) {
     return {
       result: emptyResult(page.pageNumber, '手动保留原页'),
@@ -569,6 +569,7 @@ async function processPage(
       mode: 'ratio',
     }
   }
+  const content = await page.getTextContent()
   const items = content.items.filter((item) => 'str' in item) as TextItem[]
   const fullText = items.map((item) => item.str).join('')
   const isScanned = cleanText(fullText).length < 20 || isGarbledText(fullText)
@@ -594,11 +595,13 @@ async function processPage(
       scannedVerticalLines = await detectVerticalLines(page, 0)
       textLines = ocrLinesToTextBoxes(lines, scale, scannedVerticalLines)
       pageText = lines.map((line) => line.text).join('')
-    } catch (error) {
+      if (!cleanText(pageText)) throw new Error('未识别到文字')
+    } catch {
+      if (!collectOnly) throw new Error(`第 ${page.pageNumber} 页 OCR 失败，已停止写出，请重试或手动遮盖`)
       return {
         result: emptyResult(
           page.pageNumber,
-          `扫描页 OCR 失败：${(error as Error).message}`,
+          'OCR 失败，请重试或手动遮盖',
         ),
         boxes: [],
         keepBoxes: [],
@@ -818,40 +821,58 @@ async function processPage(
   }
 }
 
+async function pageWindow(
+  pdf: PDFDocumentProxy,
+  options: CiphertextOptions,
+  shouldStop?: () => boolean,
+) {
+  let stampPage: number | null = null
+  if (!options.pageRange?.start) {
+    for (let number = 2; number <= Math.min(pdf.numPages, 8); number += 1) {
+      checkCancelled(shouldStop)
+      const page = await pdf.getPage(number)
+      if ((await redSealRatio(page)) > 0.004) {
+        stampPage = number
+        break
+      }
+    }
+  }
+  const bounds = resolveWindow(pdf.numPages, stampPage, options.pageRange?.start, options.pageRange?.end)
+  return { ...bounds, stampPage }
+}
+
 export async function processPdf(
   data: Uint8Array,
   options: CiphertextOptions,
   onProgress?: (page: number, total: number) => void,
   shouldStop?: () => boolean,
 ): Promise<ProcessResult> {
+  checkCancelled(shouldStop)
   const pdf = await pdfjsLib.getDocument({ data }).promise
-  const pages: CiphertextPageResult[] = []
-  const updates: CiphertextAssemblePage[] = []
-  const start = Math.max(1, options.pageRange?.start ?? 1)
-  const end = Math.min(pdf.numPages, options.pageRange?.end ?? pdf.numPages)
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-    onProgress?.(pageNumber, pdf.numPages)
-    if (pageNumber < start || pageNumber > end) {
-      pages.push(emptyResult(pageNumber, '页码范围外，保留原页'))
-      continue
-    }
-    if (shouldStop?.()) {
-      pages.push(emptyResult(pageNumber, '已取消，保留原页'))
-      continue
-    }
-    const page = await pdf.getPage(pageNumber)
-    const processed = await processPage(page, options)
-    pages.push(processed.result)
-    if (processed.update) updates.push(processed.update)
+  try {
+    const updates: CiphertextAssemblePage[] = []
+    const { start, end } = await pageWindow(pdf, options, shouldStop)
+    const pages = await processPages(pdf.numPages, async number => {
+      onProgress?.(number, pdf.numPages)
+      if (number < start || number > end) return emptyResult(number, '页码范围外，保留原页')
+      const page = await pdf.getPage(number)
+      const processed = await processPage(page, options)
+      if (processed.update) updates.push(processed.update)
+      page.cleanup()
+      return processed.result
+    }, shouldStop)
+    return { pages, updates }
+  } finally {
+    await pdf.destroy()
   }
-  await pdf.destroy()
-  return { pages, updates }
 }
 
 export async function previewPdf(
   data: Uint8Array,
   options: CiphertextOptions,
   maxPages = 4,
+  shouldStop?: () => boolean,
+  focusPage?: number,
 ): Promise<{
   previews: Array<{ page: number; dataUrl: string; width: number; height: number }>
   pages: CiphertextPageResult[]
@@ -861,84 +882,64 @@ export async function previewPdf(
   totalPages: number
 }> {
   const pdf = await pdfjsLib.getDocument({ data }).promise
-  const previews: Array<{ page: number; dataUrl: string; width: number; height: number }> = []
-  const pages: CiphertextPageResult[] = []
-  const plans: Array<{ page: number; boxes: Box[]; keepBoxes: Box[] }> = []
-  let anyScanned = false
-  let stampPage: number | null = null
-  for (let pageNumber = 2; pageNumber <= Math.min(pdf.numPages, 8); pageNumber += 1) {
-    const stampPageProxy = await pdf.getPage(pageNumber)
-    if ((await redSealRatio(stampPageProxy)) > 0.004) {
-      stampPage = pageNumber
-      break
+  try {
+    const previews: Array<{ page: number; dataUrl: string; width: number; height: number }> = []
+    const pages: CiphertextPageResult[] = []
+    const plans: Array<{ page: number; boxes: Box[]; keepBoxes: Box[] }> = []
+    let anyScanned = false
+    const { start, end, stampPage } = await pageWindow(pdf, options, shouldStop)
+    // 查看单页不会改变实际处理范围。范围之外的预览必须明确标出保留原页。
+    const first = focusPage ?? (start > end ? 1 : start)
+    const last = focusPage ?? Math.min(pdf.numPages, Math.max(first, end), first + maxPages - 1)
+    for (let pageNumber = first; pageNumber <= last; pageNumber += 1) {
+      checkCancelled(shouldStop)
+      const page = await pdf.getPage(pageNumber)
+      const processed = pageNumber < start || pageNumber > end
+        ? { result: emptyResult(pageNumber, '页码范围外，保留原页'), boxes: [], keepBoxes: [], mode: undefined }
+        : await processPage(page, options, true)
+      checkCancelled(shouldStop)
+      const { boxes, keepBoxes } = processed
+      if (processed.result.kind === 'scanned') anyScanned = true
+      pages.push({ ...processed.result, standardColumn: processed.mode === 'column' })
+      const scale = 1.2
+      const base = await renderPage(page, scale * 72)
+      const canvas = document.createElement('canvas')
+      canvas.width = base.width
+      canvas.height = base.height
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('无法创建预览画布')
+      context.drawImage(base, 0, 0)
+      context.fillStyle = 'rgba(79, 91, 213, 0.28)'
+      context.strokeStyle = 'rgba(79, 91, 213, 0.9)'
+      context.lineWidth = 1.5
+      for (const box of boxes) {
+        const x = box.x0 * scale
+        const y = box.y0 * scale
+        const width = (box.x1 - box.x0) * scale
+        const height = (box.y1 - box.y0) * scale
+        context.fillRect(x, y, width, height)
+        context.strokeRect(x, y, width, height)
+      }
+      for (const box of keepBoxes) {
+        const x = Math.max(0, box.x0 * scale - 2)
+        const y = Math.max(0, box.y0 * scale - 2)
+        const width = (box.x1 - box.x0) * scale + 4
+        const height = (box.y1 - box.y0) * scale + 4
+        context.drawImage(base, x, y, width, height, x, y, width, height)
+      }
+      if (boxes.length) plans.push({ page: pageNumber, boxes, keepBoxes })
+      previews.push({
+        page: pageNumber,
+        dataUrl: canvas.toDataURL('image/jpeg', 0.82),
+        width: page.getViewport({ scale: 1 }).width,
+        height: page.getViewport({ scale: 1 }).height,
+      })
+      page.cleanup()
+      await new Promise((resolve) => setTimeout(resolve, 0))
     }
+    checkCancelled(shouldStop)
+    return { previews, pages, scanned: anyScanned, plans, stampPage, totalPages: pdf.numPages }
+  } finally {
+    await pdf.destroy()
   }
-  const explicitPage =
-    options.pageRange && options.pageRange.start === options.pageRange.end
-  const start = explicitPage
-    ? Math.max(1, options.pageRange!.start)
-    : Math.max(1, options.pageRange?.start ?? 1, stampPage ? stampPage + 1 : 1)
-  const end = Math.min(pdf.numPages, options.pageRange?.end ?? pdf.numPages)
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-    if (previews.length >= maxPages) break
-    if (pageNumber < start || pageNumber > end) continue
-    const page = await pdf.getPage(pageNumber)
-    const content = await page.getTextContent()
-    const pageScanned =
-      cleanText(
-        content.items.map((item) => ('str' in item ? item.str : '')).join(''),
-      ).length < 20 ||
-      isGarbledText(
-        content.items.map((item) => ('str' in item ? item.str : '')).join(''),
-      )
-    const processed = await processPage(page, options, true)
-    const { boxes, keepBoxes } = processed
-    const mode = processed.mode ?? 'skip'
-    if (pageScanned && mode !== 'skip') anyScanned = true
-    pages.push({
-      page: pageNumber,
-      kind: pageScanned ? 'scanned' : 'text',
-      homepage: false,
-      standardColumn: mode === 'column',
-      resultNumbers: 0,
-      modified: mode !== 'skip',
-      note: mode === 'skip' ? '无遮盖计划' : '已生成遮盖计划',
-    })
-    const scale = 1.2
-    const base = await renderPage(page, scale * 72)
-    const canvas = document.createElement('canvas')
-    canvas.width = base.width
-    canvas.height = base.height
-    const context = canvas.getContext('2d')
-    if (!context) continue
-    context.drawImage(base, 0, 0)
-    context.fillStyle = 'rgba(79, 91, 213, 0.28)'
-    context.strokeStyle = 'rgba(79, 91, 213, 0.9)'
-    context.lineWidth = 1.5
-    for (const box of boxes) {
-      const x = box.x0 * scale
-      const y = box.y0 * scale
-      const width = (box.x1 - box.x0) * scale
-      const height = (box.y1 - box.y0) * scale
-      context.fillRect(x, y, width, height)
-      context.strokeRect(x, y, width, height)
-    }
-    for (const box of keepBoxes) {
-      const x = Math.max(0, box.x0 * scale - 2)
-      const y = Math.max(0, box.y0 * scale - 2)
-      const width = (box.x1 - box.x0) * scale + 4
-      const height = (box.y1 - box.y0) * scale + 4
-      context.drawImage(base, x, y, width, height, x, y, width, height)
-    }
-    if (boxes.length) plans.push({ page: pageNumber, boxes, keepBoxes })
-    previews.push({
-      page: pageNumber,
-      dataUrl: canvas.toDataURL('image/jpeg', 0.82),
-      width: page.getViewport({ scale: 1 }).width,
-      height: page.getViewport({ scale: 1 }).height,
-    })
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  }
-  await pdf.destroy()
-  return { previews, pages, scanned: anyScanned, plans, stampPage, totalPages: pdf.numPages }
 }

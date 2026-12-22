@@ -23,6 +23,7 @@ declare namespace NodeJS {
 
 // Used in Renderer process, expose in `preload.ts`
 interface Window {
+  workspaceApi: import('../src/shared/types').WorkspaceApi
   pdfApi: import('../src/shared/types').PdfApi
   docRenameApi: import('../src/shared/types').DocRenameApi
   spArchiveApi: import('../src/shared/types').SpArchiveApi

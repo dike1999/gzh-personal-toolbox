@@ -1,4 +1,6 @@
 .cipher-preview {
+  min-width: 0;
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -22,12 +24,14 @@
 }
 
 .cipher-preview-file {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .cipher-preview-name {
+  overflow-wrap: anywhere;
   font-size: 11.5px;
   color: var(--color-muted);
 }
@@ -114,37 +118,13 @@
   pointer-events: none;
 }
 
-.cipher-preview-rect {
-  position: absolute;
-  border: 1px solid var(--color-accent);
-  background: color-mix(in oklab, var(--color-accent) 20%, transparent);
+.cipher-preview:disabled .cipher-preview-canvas {
   pointer-events: none;
 }
 
-.cipher-preview-skip {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in oklab, #f2b84b 30%, transparent);
-  color: var(--color-ink);
-  font-size: 10px;
-}
-
-.cipher-rect-actions {
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-}
-
-.cipher-preview-manual {
-  display: block;
-  margin-top: 2px;
-  font-size: 10px;
-  text-align: center;
-  color: var(--color-accent);
-}
+.cipher-preview-file > .cipher-link { align-self: start; }
+.cipher-preview-grid { scroll-snap-type: x proximity; }
+.cipher-preview-page { scroll-snap-align: start; }
 
 .cipher-preview-page figcaption {
   margin-top: 3px;

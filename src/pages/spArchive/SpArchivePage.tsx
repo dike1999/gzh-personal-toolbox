@@ -39,7 +39,7 @@ export default function SpArchivePage() {
         <pre className="sp-log">{model.logs.slice(-120).join('\n')}</pre>
       )}
       <footer className="sp-foot">
-        <span className="sp-foot-note">上传结束后自动回写 Excel，若 Excel 被占用请先关闭。</span>
+        <span className="sp-foot-note">{model.writeBack ? '备份并回写原表' : '另存执行结果'}</span>
         {stats && (
           <span className="sp-stats">
             存档 {stats.archived} · 跳过 {stats.skipped} · 无需存档 {stats.noArchive} · 失败 {stats.failed}
