@@ -1,3 +1,4 @@
+import VirtualList from '../../../components/VirtualList'
 import { useState } from 'react'
 import { ArrowDownAZ, ArrowUpAZ, RefreshCw } from 'lucide-react'
 import './RenamePreviewTable.css'
@@ -94,12 +95,12 @@ export default function RenamePreviewTable({
         </div>
       ) : (
         <div className="preview-table">
-          <ul className="preview-list">
-            {!visible.length && <li className="preview-empty">没有匹配的文件</li>}
-            {visible.map((row) => {
+          {!visible.length && <div className="preview-empty">没有匹配的文件</div>}
+          <VirtualList className="preview-list" items={visible} height={84}>
+            {row => {
               const diff = diffParts(row.fromName, row.toName)
               return (
-              <li key={row.from} className={`preview-row${row.changed ? ' is-changed' : ''}`}>
+              <li style={{ height: 84 }} key={row.from} className={`preview-row${row.changed ? ' is-changed' : ''}`}>
                 <input
                   type="checkbox"
                   checked={Boolean(selected[row.from])}
@@ -148,8 +149,8 @@ export default function RenamePreviewTable({
                 </div>
               </li>
               )
-            })}
-          </ul>
+            }}
+          </VirtualList>
         </div>
       )}
     </section>

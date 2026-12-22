@@ -41,6 +41,7 @@ export default function CiphertextPage() {
           files: model.files,
           running: model.running,
           showInFolder: model.showInFolder,
+          onPreview: model.previewFile,
           onRework: model.rework,
           onRemove: model.remove,
         }}

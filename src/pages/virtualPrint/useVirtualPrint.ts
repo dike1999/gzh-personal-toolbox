@@ -1,4 +1,4 @@
-import { usePdfHistory, usePdfJob } from '../../hooks/usePdfJob'
+import { usePdfHistory, usePdfJob, useSelection } from '../../hooks/usePdfJob'
 import { useFileDrop, mergeFiles } from '../../hooks/useFileQueue'
 import { usePreference } from '../../hooks/usePreference'
 import { sanitizeSuffix } from '../../shared/pdfOutput'
@@ -55,6 +55,9 @@ export interface VirtualPrintModel {
   handlePickOutputDir: () => Promise<void>
   resetOutputDir: () => void
   removeFiles: (paths: string[]) => void
+  job: ReturnType<typeof usePdfJob>
+  targetCount: number
+  resume: () => Promise<void>
   cancel: () => void
   retry: () => void
   clearHistory: () => void
@@ -234,22 +237,25 @@ export function useVirtualPrint(): VirtualPrintModel {
     if (targets.length) void run(targets)
     else setNotice('失败项已不在当前队列中')
   }
-  const cancel = usePdfJob('print', running, progress, batch, retry)
+  const job = usePdfJob('print', running, progress, batch, retry)
 
-  async function run(targets: PdfFileInfo[]) {
-    if (targets.length === 0 || running) return
-    if (outputMode === 'suffix' && !outputSuffix) {
+  const targets = useSelection(files, job)
+  async function run(targets: PdfFileInfo[], resume = false) {
+    if (running || (!resume && !targets.length)) return
+    if (!resume && outputMode === 'suffix' && !outputSuffix) {
       setFailure({ code: 'invalid', message: '请填写后缀，例如 -已处理' })
       return
     }
 
+    const recovery = job.recovery
     setRunning(true)
     setProgress({ done: 0, total: targets.length, currentName: '', phase: 'inspect' })
     setBatch(null)
     setFailure(null)
     setNotice('')
     try {
-      const response = await window.pdfApi.runBatch(
+      if (!await job.slot.enter()) return
+      const response = resume ? await window.pdfApi.resume('print') : await window.pdfApi.runBatch(
         targets.map((file) => file.path),
         { outputMode, suffix, outputDir },
       )
@@ -262,13 +268,13 @@ export function useVirtualPrint(): VirtualPrintModel {
             id: `${Date.now()}`,
             at: Date.now(),
             batch: response.result,
-            outputMode,
-            suffix: outputSuffix,
-            outputDir,
+            outputMode: resume && recovery ? recovery.outputMode : outputMode,
+            suffix: resume && recovery ? recovery.suffix : outputSuffix,
+            outputDir: resume && recovery ? recovery.outputDir : outputDir,
           },
           ...prev.slice(0, 19),
         ])
-        if (openAfterSave && files.length === 1 && response.result.items.length === 1) {
+        if (!resume && openAfterSave && files.length === 1 && response.result.items.length === 1) {
           const outputPath = response.result.items[0].outputPath
           if (outputPath) await window.pdfApi.openPath(outputPath)
         }
@@ -278,6 +284,7 @@ export function useVirtualPrint(): VirtualPrintModel {
     } catch (error) {
       setFailure({ code: 'unknown', message: (error as Error).message })
     } finally {
+      job.slot.finish()
       setRunning(false)
       setProgress(null)
     }
@@ -332,11 +339,12 @@ export function useVirtualPrint(): VirtualPrintModel {
     handlePickOutputDir,
     resetOutputDir: () => setOutputDir(''),
     removeFiles,
-    cancel,
+    job, cancel: job.cancel, targetCount: targets.length,
+    resume: () => run([], true),
     retry,
     clearHistory: () => setHistory([]),
     handleClear,
-    handleStart: () => run(files),
+    handleStart: () => run(targets),
     handleSplitterPointerDown,
     handleSplitterKeyDown,
     resetSplit: () => setSettingsWidth(clampSettingsWidth(360)),

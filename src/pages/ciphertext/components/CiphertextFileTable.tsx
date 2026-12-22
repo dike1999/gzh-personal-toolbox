@@ -1,3 +1,4 @@
+import { ScanEye } from 'lucide-react'
 import type { CiphertextFileItem } from '../useCiphertext'
 import './CiphertextFileTable.css'
 
@@ -15,6 +16,7 @@ interface FileTableProps {
   files: CiphertextFileItem[]
   running: boolean
   showInFolder: (path: string) => Promise<void>
+  onPreview: (path: string) => void
   onRework: (path: string) => void
   onRemove: (path: string) => void
 }
@@ -33,6 +35,10 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
               <span className="cipher-file-name" title={file.path}>
                 {file.name}
               </span>
+              <button className="cipher-link" title="查看此文件预览" disabled={model.running}
+                onClick={event => { event.preventDefault(); model.onPreview(file.path) }}>
+                <ScanEye size={15} />
+              </button>
               <button
                 className="cipher-remove"
                 title="移除这个文件"

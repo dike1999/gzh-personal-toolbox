@@ -118,6 +118,7 @@ async function redSealRatio(page: PDFPageProxy): Promise<number> {
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) return 0
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+  canvas.width = canvas.height = 0
   let red = 0
   let total = 0
   for (let index = 0; index < data.length; index += 16) {
@@ -248,6 +249,7 @@ async function detectVerticalLines(
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) return []
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
+  canvas.width = canvas.height = 0
   const startY = Math.max(0, Math.floor(top * scale) - 10)
   const endY = Math.min(height, Math.floor(height - 12 * scale))
   const counts = new Array(width).fill(0)
@@ -281,6 +283,7 @@ async function detectTableBottom(
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) return viewport.height - 24
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
+  canvas.width = canvas.height = 0
   const startX = Math.max(0, Math.floor(left * scale))
   const endX = Math.min(width, Math.floor(right * scale))
   const startY = Math.max(0, Math.floor(headerBottom * scale))
@@ -591,6 +594,7 @@ async function processPage(
       if (!context) throw new Error('无法读取扫描页图像')
       const image = context.getImageData(0, 0, canvas.width, canvas.height)
       const scale = OCR_DPI / 72
+      canvas.width = canvas.height = 0
       const lines = await recognizeImage(image.data, image.width, image.height)
       scannedVerticalLines = await detectVerticalLines(page, 0)
       textLines = ocrLinesToTextBoxes(lines, scale, scannedVerticalLines)
@@ -848,7 +852,7 @@ export async function processPdf(
   shouldStop?: () => boolean,
 ): Promise<ProcessResult> {
   checkCancelled(shouldStop)
-  const pdf = await pdfjsLib.getDocument({ data }).promise
+  const pdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise
   try {
     const updates: CiphertextAssemblePage[] = []
     const { start, end } = await pageWindow(pdf, options, shouldStop)
@@ -881,7 +885,7 @@ export async function previewPdf(
   stampPage: number | null
   totalPages: number
 }> {
-  const pdf = await pdfjsLib.getDocument({ data }).promise
+  const pdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise
   try {
     const previews: Array<{ page: number; dataUrl: string; width: number; height: number }> = []
     const pages: CiphertextPageResult[] = []
@@ -934,6 +938,7 @@ export async function previewPdf(
         width: page.getViewport({ scale: 1 }).width,
         height: page.getViewport({ scale: 1 }).height,
       })
+      canvas.width = canvas.height = base.width = base.height = 0
       page.cleanup()
       await new Promise((resolve) => setTimeout(resolve, 0))
     }

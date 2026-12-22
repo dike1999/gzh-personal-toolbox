@@ -1,4 +1,4 @@
-import { usePdfHistory, usePdfJob } from '../../hooks/usePdfJob'
+import { usePdfHistory, usePdfJob, useSelection } from '../../hooks/usePdfJob'
 import { useFileDrop, mergeFiles } from '../../hooks/useFileQueue'
 import { usePreference } from '../../hooks/usePreference'
 import { sanitizeSuffix } from '../../shared/pdfOutput'
@@ -155,6 +155,9 @@ export interface AutoWatermarkModel {
   openRecord: (batch: WatermarkResult) => void
   clearHistory: () => void
   retry: () => void
+  job: ReturnType<typeof usePdfJob>
+  targetCount: number
+  resume: () => Promise<void>
   cancel: () => void
   selectFile: (path: string) => void
   run: () => Promise<void>
@@ -297,15 +300,16 @@ export function useAutoWatermark(): AutoWatermarkModel {
     if (targets.length) void run(targets)
     else setError('失败项已不在当前队列中')
   }
-  const cancel = usePdfJob('watermark', running, progress, result, retry)
+  const job = usePdfJob('watermark', running, progress, result, retry)
 
-  async function run(targets: PdfFileInfo[]) {
-    if (targets.length === 0 || running) return
-    if (!preview) {
+  const targets = useSelection(files, job)
+  async function run(targets: PdfFileInfo[], resume = false) {
+    if (running || (!resume && !targets.length)) return
+    if (!resume && !preview) {
       setError('请选择图片或检查水印文字长度')
       return
     }
-    if (outputMode === 'suffix' && !sanitizeSuffix(suffix)) {
+    if (!resume && outputMode === 'suffix' && !sanitizeSuffix(suffix)) {
       setError('请填写输出后缀')
       return
     }
@@ -325,7 +329,8 @@ export function useAutoWatermark(): AutoWatermarkModel {
           : { mode: 'center' }
 
     try {
-      const response = await window.pdfApi.runWatermark(
+      if (!await job.slot.enter()) return
+      const response = resume ? await window.pdfApi.resume('watermark') : await window.pdfApi.runWatermark(
         targets.map((file) => file.path),
         {
           outputMode,
@@ -335,7 +340,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
           customPages,
           editable,
           watermark: {
-            ...preview,
+            ...preview!,
             opacity: opacity / 100,
             rotation,
             label: mode === 'image' ? imageName : text,
@@ -356,6 +361,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
+      job.slot.finish()
       setRunning(false)
       setProgress(null)
     }
@@ -417,12 +423,13 @@ export function useAutoWatermark(): AutoWatermarkModel {
     pickOutputDir,
     clear,
     removeFiles,
-    cancel,
+    job, cancel: job.cancel, targetCount: targets.length,
+    resume: () => run([], true),
     retry,
     history,
     clearHistory: () => setHistory([]),
     openRecord: setResult,
     selectFile,
-    run: () => run(files),
+    run: () => run(targets),
   }
 }

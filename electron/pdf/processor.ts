@@ -526,6 +526,11 @@ export async function processPdf(
   return processPdfTo(inputPath, outputPath)
 }
 
+// Some pdf-lib builds return a plain Error for encrypted input.
+export function isEncryptedPdf(error: unknown) {
+  return error instanceof EncryptedPDFError || (error instanceof Error && error.message === new EncryptedPDFError().message)
+}
+
 async function loadPdf(inputPath: string): Promise<{
   doc: PDFDocument
   bytes: Uint8Array
@@ -542,12 +547,13 @@ async function loadPdf(inputPath: string): Promise<{
   try {
     doc = await PDFDocument.load(bytes, { updateMetadata: false })
   } catch (error) {
-    if (error instanceof EncryptedPDFError) {
+    if (isEncryptedPdf(error)) {
       throw new PdfProcessError('encrypted', '该 PDF 已加密，当前版本不支持处理')
     }
-    throw new PdfProcessError('invalid', `无法解析该 PDF：${(error as Error).message}`)
+    throw new PdfProcessError('invalid', 'PDF 已损坏或格式不受支持')
   }
 
+  if (!doc.getPageCount()) throw new PdfProcessError('invalid', 'PDF 没有可读页面')
   return { doc, bytes, signed: findSignedFlag(doc) }
 }
 

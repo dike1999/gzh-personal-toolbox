@@ -59,6 +59,8 @@ export function useWatermarkPreview(path?: string) {
     return () => { stopped = true }
   }, [pdf, pageNumber])
 
+  useEffect(() => () => { page?.cleanup() }, [page])
+
   const pageSize = page?.getViewport({ scale: 1 }) ?? { width: 595, height: 842 }
   const fit = Math.min(bounds.width / pageSize.width, bounds.height / pageSize.height)
   const scale = fit * zoom / 100

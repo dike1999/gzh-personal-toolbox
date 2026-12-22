@@ -1,4 +1,5 @@
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { handle } from '../access'
+import { BrowserWindow, dialog, shell } from 'electron'
 import { findSummary } from './output'
 import type {
   EmailDraftOptions,
@@ -16,7 +17,7 @@ function parentWindow(sender: Electron.WebContents): BrowserWindow | null {
 }
 
 export function registerLocalToolsIpc(): void {
-  ipcMain.handle('local-tools:pick-config', async (event): Promise<LocalPathPickResult> => {
+  handle('local-tools:pick-config', async (event): Promise<LocalPathPickResult> => {
     const options: Electron.OpenDialogOptions = {
       title: '选择 config.json',
       properties: ['openFile'],
@@ -32,12 +33,12 @@ export function registerLocalToolsIpc(): void {
     }
   })
 
-  ipcMain.handle('local-tools:load-config', async (_event, configPath: unknown) => {
+  handle('local-tools:load-config', async (_event, configPath: unknown) => {
     void configPath
     return loadToolConfig()
   })
 
-  ipcMain.handle('local-tools:pick-excel', async (event): Promise<LocalPathPickResult> => {
+  handle('local-tools:pick-excel', async (event): Promise<LocalPathPickResult> => {
     const options: Electron.OpenDialogOptions = {
       title: '选择 Excel 文件',
       properties: ['openFile'],
@@ -53,7 +54,7 @@ export function registerLocalToolsIpc(): void {
     }
   })
 
-  ipcMain.handle('local-tools:pick-folder', async (event): Promise<LocalPathPickResult> => {
+  handle('local-tools:pick-folder', async (event): Promise<LocalPathPickResult> => {
     const options: Electron.OpenDialogOptions = {
       title: '选择文件夹',
       properties: ['openDirectory'],
@@ -68,14 +69,14 @@ export function registerLocalToolsIpc(): void {
     }
   })
 
-  ipcMain.handle('sp-archive:preview', async (_event, excelPath: unknown) => {
+  handle('sp-archive:preview', async (_event, excelPath: unknown) => {
     if (typeof excelPath !== 'string' || !excelPath) {
       throw new Error('请选择汇总 Excel')
     }
     return previewArchive(excelPath)
   })
 
-  ipcMain.handle('sp-archive:find-summary', async (_event, folderPath: unknown): Promise<LocalPathPickResult> => {
+  handle('sp-archive:find-summary', async (_event, folderPath: unknown): Promise<LocalPathPickResult> => {
     if (typeof folderPath !== 'string' || !folderPath) {
       return { canceled: true, path: '' }
     }
@@ -95,11 +96,11 @@ export function registerLocalToolsIpc(): void {
       running.delete(kind)
     }
   }
-  ipcMain.handle('local-tools:cancel', (_event, kind: string) => {
+  handle('local-tools:cancel', (_event, kind: string) => {
     running.get(kind)?.abort(new Error('任务已取消，已完成的操作仍然保留'))
   })
 
-  ipcMain.handle('sp-archive:run', async (event, raw: unknown) => {
+  handle('sp-archive:run', async (event, raw: unknown) => {
     const options = raw as Partial<SpArchiveOptions>
     if (
       typeof options.excelPath !== 'string' ||
@@ -131,7 +132,7 @@ export function registerLocalToolsIpc(): void {
     })
   })
 
-  ipcMain.handle('email-draft:run', async (event, raw: unknown) => {
+  handle('email-draft:run', async (event, raw: unknown) => {
     const options = raw as Partial<EmailDraftOptions>
     return execute('email-draft', async signal => {
       const previous = options.retryFailed ? lastEmail : undefined
@@ -157,7 +158,7 @@ export function registerLocalToolsIpc(): void {
     })
   })
 
-  ipcMain.handle('local-tools:show-in-folder', async (_event, targetPath: unknown) => {
+  handle('local-tools:show-in-folder', async (_event, targetPath: unknown) => {
     if (typeof targetPath === 'string' && targetPath) shell.showItemInFolder(targetPath)
   })
 }

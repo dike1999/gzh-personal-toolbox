@@ -1,3 +1,4 @@
+import { useBatchSlot } from '../../hooks/useBatchSlot'
 import { mergeFiles, useFileDrop } from '../../hooks/useFileQueue'
 import { useToolTask } from '../../hooks/useToolTask'
 import { useRenameHistory, remapFiles, remapPath } from '../../hooks/useRenameHistory'
@@ -8,7 +9,7 @@ import {
   processSingleFile,
   type ProcessingStage,
 } from './lib/processor'
-import { terminateOcrWorker } from './lib/pdf'
+import { terminateOcrWorker, releaseOcrWhenIdle } from './lib/pdf'
 
 interface DocRenameOptions {
   qrTargetText: string
@@ -77,6 +78,7 @@ export function useDocRename(): DocRenameModel {
   const [folderPath, setFolderPath] = useState('')
   const [rows, setRows] = useState<DocRenameResult[]>([])
   const [logs, setLogs] = useState<string[]>([])
+  const { slot, controls } = useBatchSlot()
   const [running, setRunning] = useState(false)
   const [canceling, setCanceling] = useState(false)
   const [stage, setStage] = useState<ProcessingStage | 'done'>('read')
@@ -109,6 +111,7 @@ export function useDocRename(): DocRenameModel {
     await start(lastQr, files.filter(item => failedPaths.includes(item.path)))
   }
   useToolTask('doc-rename', {
+    ...controls,
     running, done: progress.done, total: progress.total, detail: progress.current,
     cancel: stop, retry: failedPaths.length ? retry : undefined,
     outcome: cancelled ? 'cancelled' : stageError ? 'failed' :
@@ -126,6 +129,7 @@ export function useDocRename(): DocRenameModel {
   function stop() {
     if (!running || cancelRef.current) return
     cancelRef.current = true
+    slot.finish()
     setCanceling(true)
     log('已请求终止处理，正在中断当前任务…')
     void window.docRenameApi.abortFetch()
@@ -228,15 +232,19 @@ export function useDocRename(): DocRenameModel {
     }
 
     try {
-      for (let index = 0; index < queue.length && !cancelRef.current; index++) await process(index)
+      await slot.enter()
+      for (let index = 0; index < queue.length && !cancelRef.current; index++) {
+        if (!await slot.checkpoint()) break
+        await process(index)
+      }
       for (const index of retries) {
-        if (cancelRef.current) break
+        if (cancelRef.current || !await slot.checkpoint()) break
         await process(index, true)
       }
       // Restore order in the history depends on deepest-first folder moves.
       const sorted = [...folders].sort((a, b) => b.length - a.length)
       for (const dir of sorted) {
-        if (cancelRef.current) break
+        if (cancelRef.current || !await slot.checkpoint()) break
         const changes = await window.docRenameApi.renameFolders([dir])
         for (const change of changes) {
           if (change.ok) moves.push(change)
@@ -259,7 +267,9 @@ export function useDocRename(): DocRenameModel {
       const summary = `${stopped ? '已取消' : '处理结束'}，成功 ${results.length - failed.size}，失败 ${failed.size}`
       log(summary)
       setProgress({ done: results.length, total: queue.length, current: summary })
+      releaseOcrWhenIdle()
       await history.record(moves)
+      slot.finish()
       setRunning(false)
       setCanceling(false)
       if (!stopped) setStage('done')

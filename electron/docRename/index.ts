@@ -1,9 +1,10 @@
+import { allowedFile, allowedFolder, grantFile, grantFolder, handle } from '../access'
 import { moveDocument } from '../rename/service'
 import { promises as fs } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { BrowserWindow, dialog, shell } from 'electron'
 import { Workbook } from 'exceljs'
 import type {
   RenameItemResult,
@@ -34,6 +35,8 @@ async function walkFolder(
     if (!entry.isFile()) continue
     const ext = path.extname(entry.name).toLowerCase()
     if (!SUPPORTED_EXTS.has(ext)) continue
+    await grantFolder(current)
+    await grantFile(full)
     const stat = await fs.stat(full)
     output.push({
       path: full,
@@ -120,6 +123,7 @@ async function renameFolders(folderPaths: string[]): Promise<RenameItemResult[]>
   })
   for (const folder of sorted) {
     try {
+      if (!await allowedFolder(folder)) continue
       const stat = await fs.stat(folder)
       if (!stat.isDirectory()) continue
       const targetName = await findFolderReferenceName(folder)
@@ -127,7 +131,9 @@ async function renameFolders(folderPaths: string[]): Promise<RenameItemResult[]>
       const parent = path.dirname(folder)
       const target = path.join(parent, targetName)
       if (path.resolve(folder) === path.resolve(target)) continue
-      renamed.push(await moveDocument({ from: folder, to: target, folder: true }, false, true))
+      const item = await moveDocument({ from: folder, to: target, folder: true }, false, true)
+      if (item.ok) await grantFolder(target)
+      renamed.push(item)
     } catch {
       renamed.push({ from: folder, to: '', folder: true, ok: false, message: '无法访问目录' })
     }
@@ -334,7 +340,7 @@ async function fetchPage(url: string, targetText: string): Promise<DocRenamePage
 }
 
 export function registerDocRenameIpc(): void {
-  ipcMain.handle('doc-rename:pick-files', async (event): Promise<DocRenamePickResult> => {
+  handle('doc-rename:pick-files', async (event): Promise<DocRenamePickResult> => {
     const options: Electron.OpenDialogOptions = {
       title: '选择 PDF / Word 文件（可多选）',
       properties: ['openFile', 'multiSelections'],
@@ -349,6 +355,8 @@ export function registerDocRenameIpc(): void {
     }
     const files = await Promise.all(
       result.filePaths.map(async (filePath) => {
+        await grantFile(filePath)
+        await grantFolder(path.dirname(filePath))
         const stat = await fs.stat(filePath)
         return {
           path: filePath,
@@ -365,7 +373,7 @@ export function registerDocRenameIpc(): void {
     }
   })
 
-  ipcMain.handle('doc-rename:pick-folder', async (event): Promise<DocRenamePickResult> => {
+  handle('doc-rename:pick-folder', async (event): Promise<DocRenamePickResult> => {
     const options: Electron.OpenDialogOptions = {
       title: '选择包含 PDF / Word 的文件夹（含子文件夹）',
       properties: ['openDirectory'],
@@ -378,11 +386,12 @@ export function registerDocRenameIpc(): void {
     if (result.canceled || !folderPath) {
       return { canceled: true, folderPath: '', files: [] }
     }
+    await grantFolder(folderPath)
     return { canceled: false, folderPath, files: await collectFiles(folderPath) }
   })
 
-  ipcMain.handle('doc-rename:read-file', async (_event, targetPath: unknown) => {
-    if (typeof targetPath !== 'string' || !targetPath) return null
+  handle('doc-rename:read-file', async (_event, targetPath: unknown) => {
+    if (typeof targetPath !== 'string' || !await allowedFile(targetPath, true)) return null
     try {
       const buffer = await fs.readFile(targetPath)
       return new Uint8Array(buffer)
@@ -391,7 +400,7 @@ export function registerDocRenameIpc(): void {
     }
   })
 
-  ipcMain.handle(
+  handle(
     'doc-rename:rename',
     async (
       _event,
@@ -419,7 +428,7 @@ export function registerDocRenameIpc(): void {
       const items: DocRenameRenameItem[] = []
       for (const item of targets as Array<{ from: string; toName: string }>) {
         try {
-          if (!path.isAbsolute(item.from) || path.resolve(item.from) !== item.from ||
+          if (!await allowedFile(item.from, true) || !path.isAbsolute(item.from) || path.resolve(item.from) !== item.from ||
             !SUPPORTED_EXTS.has(path.extname(item.from).toLowerCase())) throw new Error('文件类型或路径不支持')
           const dir = path.dirname(item.from)
           if (path.resolve(item.from) === path.resolve(dir, sanitizeFileName(item.toName))) {
@@ -433,6 +442,7 @@ export function registerDocRenameIpc(): void {
           }
           const target = await uniqueTargetPath(dir, item.toName)
           const moved = await moveDocument({ from: item.from, to: target })
+          if (moved.ok) await grantFile(target)
           items.push({ ...moved, finalName: moved.ok ? path.basename(target) : undefined })
         } catch (error) {
           items.push({
@@ -452,25 +462,26 @@ export function registerDocRenameIpc(): void {
     },
   )
 
-  ipcMain.handle('doc-rename:rename-folders', async (_event, folders: unknown) => {
-    if (!Array.isArray(folders) || folders.some((item) => typeof item !== 'string' || !item)) {
+  handle('doc-rename:rename-folders', async (_event, folders: unknown) => {
+    if (!Array.isArray(folders) || folders.length > 5000 || folders.some((item) => typeof item !== 'string' || !item)) {
       return []
     }
     return renameFolders(folders as string[])
   })
 
-  ipcMain.handle(
+  handle(
     'doc-rename:export-report',
     async (_event, folderPath: unknown, rows: unknown): Promise<DocRenameReportResponse> => {
       if (typeof folderPath !== 'string' || !folderPath) {
         return { ok: false, message: '未选择文件夹' }
       }
       if (!Array.isArray(rows)) return { ok: false, message: '报告数据不合法' }
+      if (!await allowedFolder(folderPath)) return { ok: false, message: '请重新选择导出文件夹' }
       return writeReport(folderPath, rows as DocRenameResult[])
     },
   )
 
-  ipcMain.handle(
+  handle(
     'doc-rename:fetch-page',
     async (_event, url: unknown, targetText: unknown): Promise<DocRenamePageCheck> => {
       if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
@@ -487,11 +498,11 @@ export function registerDocRenameIpc(): void {
     },
   )
 
-  ipcMain.handle('doc-rename:show-in-folder', async (_event, targetPath: unknown) => {
+  handle('doc-rename:show-in-folder', async (_event, targetPath: unknown) => {
     if (typeof targetPath === 'string' && targetPath) shell.showItemInFolder(targetPath)
   })
 
-  ipcMain.handle('doc-rename:abort-fetch', () => {
+  handle('doc-rename:abort-fetch', () => {
     for (const request of activeRequests) {
       request.destroy(new Error('已终止'))
     }

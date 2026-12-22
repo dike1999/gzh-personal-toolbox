@@ -1,3 +1,4 @@
+import PdfStatus from '../../../components/PdfStatus'
 import { AlertTriangle, Check, Copy, FileText, FolderOpen, Printer, RotateCcw, Save, SlidersHorizontal } from 'lucide-react'
 import type { VirtualPrintModel } from '../useVirtualPrint'
 import './PrintSettings.css'
@@ -59,18 +60,12 @@ export default function PrintSettings({ vm }: { vm: VirtualPrintModel }) {
         </p>}
       </div>
       <div className="vp-run">
-        {running && progress && <div className="batch-progress" role="status">
-          <div className="batch-progress-head">
-            <span className="batch-progress-name">{progress.phase === 'inspect' ? '预检 ' : '处理 '}{progress.currentName || '正在准备…'}</span>
-            <span>{progress.done} / {progress.total}</span>
-          </div>
-          <progress aria-label="打印进度" value={progress.done} max={progress.total || 1} />
-        </div>}
+        <PdfStatus job={vm.job} progress={progress} resume={vm.resume} />
         {copy && <div className="vp-safe"><Check size={14} />保留原文件</div>}
-        {running ? <button onClick={vm.cancel}>取消任务</button> : <button disabled={!files.length || running || missingSuffix} onClick={vm.handleStart}>
+        {running ? <button onClick={vm.cancel}>取消任务</button> : <button disabled={!vm.targetCount || running || missingSuffix || !!vm.job.recovery} onClick={vm.handleStart}>
           <Printer size={18} />
-          {running ? '正在处理…' : '开始虚拟打印'}
-          {files.length > 1 && <span>（{files.length}）</span>}
+          {vm.job.checked.length ? '打印勾选项' : '开始虚拟打印'}
+          {files.length > 1 && <span>（{vm.targetCount}）</span>}
         </button>}
       </div>
     </section>

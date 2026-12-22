@@ -1,7 +1,9 @@
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { allowedFile, allowedFolder, grantFile, grantFolder, handle } from '../access'
+import { BrowserWindow, dialog, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { assembleCiphertextPdf, readCipherPdf } from './assemble'
+import { executeInWorker } from '../pdf/pool'
+import { readCipherPdf } from './assemble'
 import type { CiphertextAssemblePage, LocalPathPickResult } from '../../src/shared/types'
 
 function parentWindow(sender: Electron.WebContents): BrowserWindow | null {
@@ -21,7 +23,7 @@ async function pickPdfFiles(
     ? await dialog.showOpenDialog(parent, options)
     : await dialog.showOpenDialog(options)
   if (result.canceled) return []
-  return result.filePaths.map((filePath) => ({ canceled: false, path: filePath }))
+  return Promise.all(result.filePaths.map(async filePath => ({ canceled: false, path: await grantFile(filePath) })))
 }
 
 async function pickFolder(sender: Electron.WebContents): Promise<LocalPathPickResult> {
@@ -33,6 +35,7 @@ async function pickFolder(sender: Electron.WebContents): Promise<LocalPathPickRe
   const result = parent
     ? await dialog.showOpenDialog(parent, options)
     : await dialog.showOpenDialog(options)
+  if (!result.canceled && result.filePaths[0]) await grantFolder(result.filePaths[0])
   return { canceled: result.canceled || !result.filePaths[0], path: result.filePaths[0] ?? '' }
 }
 
@@ -58,17 +61,19 @@ async function listPdfFiles(folder: string): Promise<string[]> {
 }
 
 export function registerCiphertextIpc(): void {
-  ipcMain.handle('ciphertext:pick-files', (event) => pickPdfFiles(event.sender))
-  ipcMain.handle('ciphertext:pick-folder', (event) => pickFolder(event.sender))
-  ipcMain.handle('ciphertext:list-pdfs', async (_event, folderPath: unknown) => {
+  handle('ciphertext:pick-files', (event) => pickPdfFiles(event.sender))
+  handle('ciphertext:pick-folder', (event) => pickFolder(event.sender))
+  handle('ciphertext:list-pdfs', async (_event, folderPath: unknown) => {
     if (typeof folderPath !== 'string' || !path.isAbsolute(folderPath)) return []
-    return listPdfFiles(folderPath)
+    if (!await allowedFolder(folderPath)) return []
+    const files = await listPdfFiles(folderPath)
+    return Promise.all(files.map(grantFile))
   })
-  ipcMain.handle('ciphertext:read-file', async (_event, filePath: unknown) => {
-    if (typeof filePath !== 'string' || !filePath) throw new Error('文件路径不合法')
+  handle('ciphertext:read-file', async (_event, filePath: unknown) => {
+    if (typeof filePath !== 'string' || !await allowedFile(filePath)) throw new Error('文件路径不合法')
     return readCipherPdf(filePath)
   })
-  ipcMain.handle('ciphertext:read-ocr-asset', async (_event, name: unknown) => {
+  handle('ciphertext:read-ocr-asset', async (_event, name: unknown) => {
     const files = {
       det: 'ch_PP-OCRv4_det_infer.onnx',
       rec: 'ch_PP-OCRv4_rec_infer.onnx',
@@ -81,21 +86,22 @@ export function registerCiphertextIpc(): void {
     const bytes = await fs.readFile(path.join(publicDir, 'ocr', files[name]))
     return new Uint8Array(bytes)
   })
-  ipcMain.handle(
+  handle(
     'ciphertext:assemble',
     async (_event, sourcePath: unknown, pages: unknown, outputSuffix: unknown) => {
-      if (typeof sourcePath !== 'string' || !sourcePath) {
+      if (typeof sourcePath !== 'string' || !await allowedFile(sourcePath)) {
         throw new Error('源文件路径不合法')
       }
       if (!Array.isArray(pages)) throw new Error('页面数据不合法')
-      return assembleCiphertextPdf(
-        sourcePath,
-        pages as CiphertextAssemblePage[],
-        typeof outputSuffix === 'string' ? outputSuffix : '-遮盖版',
-      )
+      if (typeof outputSuffix !== 'string' || outputSuffix.length > 128 || pages.length > 10000) throw new Error('写出参数不合法')
+      const result = await executeInWorker({ type: 'assemble', args: [
+        sourcePath, pages as CiphertextAssemblePage[], outputSuffix,
+      ] }, new AbortController().signal)
+      await grantFile(result.outputPath)
+      return result
     },
   )
-  ipcMain.handle('ciphertext:show-in-folder', async (_event, targetPath: unknown) => {
+  handle('ciphertext:show-in-folder', async (_event, targetPath: unknown) => {
     if (typeof targetPath !== 'string' || !targetPath) return
     shell.showItemInFolder(targetPath)
   })

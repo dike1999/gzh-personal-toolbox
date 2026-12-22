@@ -82,7 +82,7 @@ export default function PrintPreview({ vm }: { vm: VirtualPrintModel }) {
             <Trash2 size={16} />
           </button>
         </div>
-        <PdfQueue files={files} selected={previewFile.path} running={running}
+        <PdfQueue checked={vm.job.checked} setChecked={vm.job.setChecked} onRetry={vm.retry} files={files} selected={previewFile.path} running={running}
           results={vm.batch?.items} onSelect={vm.setSelectedPath} onRemove={vm.removeFiles} />
       </div>}
     </section>

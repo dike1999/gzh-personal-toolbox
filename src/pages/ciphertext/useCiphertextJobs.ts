@@ -1,3 +1,4 @@
+import { useBatchSlot } from '../../hooks/useBatchSlot'
 import { useRef, useState } from 'react'
 import { useToolTask } from '../../hooks/useToolTask'
 import { checkCancelled } from './lib/batch'
@@ -17,6 +18,7 @@ type Outcome = 'success' | 'warning' | 'partial' | 'failed' | 'cancelled' | 'ski
 
 export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix, generate }: JobOptions) {
   const active = useRef<AbortController | null>(null)
+  const { slot, controls } = useBatchSlot()
   const [running, setRunning] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [progress, setProgress] = useState('')
@@ -26,6 +28,7 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
   function cancel() {
     if (!active.current) return
     active.current.abort()
+    slot.finish()
     setCancelling(true)
     setProgress('正在取消，已进入写出阶段的完整文件将保留')
   }
@@ -50,7 +53,9 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
     setOutcome(undefined)
     setCounts({ done, total })
     try {
+      await slot.enter()
       for (const file of queue) {
+        if (!await slot.checkpoint()) break
         if (stopped()) break
         const { path, name } = file
         setProgress(`正在识别 ${name}`)
@@ -105,6 +110,7 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
       ].filter(Boolean).join(' · '))
     } finally {
       active.current = null
+      slot.finish()
       setRunning(false)
       setCancelling(false)
     }
@@ -112,6 +118,7 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
 
   const retry = () => void execute('retry')
   useToolTask('ciphertext', {
+    ...controls,
     running, ...counts, detail: progress, outcome, cancel,
     retry: files.some(file => file.status === 'error') ? retry : undefined,
   })

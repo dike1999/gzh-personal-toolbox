@@ -12,6 +12,17 @@ const doc = await PDFDocument.create()
 doc.addPage().drawText('GZH sample')
 const bytes = await doc.save()
 await fs.writeFile(input, bytes)
+async function closeTestWindow(application) {
+  if (!application) return
+  const process = application.process()
+  const exited = new Promise(resolve => {
+    if (process.exitCode != null || process.signalCode != null) resolve()
+    else process.once('exit', resolve)
+  })
+  await application.evaluate(({ app }) => app.exit(0)).catch(() => {})
+  await exited
+}
+
 let app
 try {
   const executablePath = process.argv[2]
@@ -32,7 +43,9 @@ try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
   }, input)
   const imported = await page.evaluate(file => window.workspaceApi.readDrop([file], false), input)
-  assert.equal(imported[0].size, bytes.length)
+  assert.deepEqual(imported, [])
+  assert.equal(await page.evaluate(file => window.pdfApi.readPdf(file), input), null)
+  assert.equal(await page.evaluate(file => window.docRenameApi.readFile(file), input), null)
   await ui('.vp-import button:first-child').click()
   await ui('.vp-document').waitFor()
   await ui('.vp-import button:first-child').click()
@@ -61,9 +74,28 @@ try {
   await ui('.rail-themes button:nth-child(2)').click()
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
   await ui('.rail-themes button:first-child').click()
+  await ui('.rail-collapse').click()
+  await page.getByRole('button', { name: '邮件草稿', exact: true }).click()
+  await ui('.ed-page').waitFor()
+  await page.reload()
+  await ui('.tool-rail.is-collapsed .tool-entry[aria-current="page"][aria-label="邮件草稿"]').waitFor()
+  await ui('main[data-tool="email-draft"]:visible .ed-page').waitFor()
+  assert.equal(await ui('main.workspace:visible').count(), 1)
+  assert.equal(await page.title(), '邮件草稿')
+
+  await ui('.rail-command').click()
+  await ui('.cmd-search input').fill('自动打水印')
+  await ui('.cmd-search input').press('Enter')
+  await ui('main[data-tool="auto-watermark"]:visible').waitFor()
+  await page.reload()
+  await ui('main[data-tool="auto-watermark"]:visible').waitFor()
+  await page.evaluate(() => sessionStorage.setItem('toolbox.activeTool', 'removed-tool'))
+  await page.reload()
+  await ui('.vp-empty').waitFor()
+  await ui('.tool-entry[aria-current="page"][aria-label="虚拟打印工具"]').waitFor()
   assert.deepEqual(errors, [])
-  console.log('PASS: desktop IPC, PDF output, preserved original, history, 8 tools, retained state and themes')
+  console.log('PASS: desktop IPC, PDF output, preserved original, history, 8 tools, state, themes, reload and fallback')
 } finally {
-  await app?.close()
-  await fs.rm(root, { recursive: true, force: true })
+  await closeTestWindow(app)
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 4 })
 }

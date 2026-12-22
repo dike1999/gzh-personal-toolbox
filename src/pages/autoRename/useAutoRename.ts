@@ -1,3 +1,4 @@
+import { useBatchSlot } from '../../hooks/useBatchSlot'
 import { useFileDrop, mergeFiles } from '../../hooks/useFileQueue'
 import { useToolTask } from '../../hooks/useToolTask'
 import { useRenameHistory, remapFiles } from '../../hooks/useRenameHistory'
@@ -195,6 +196,7 @@ export function useAutoRename(): AutoRenameModel {
   const [templates, setTemplates] = useState<RenameTemplate[]>(loadTemplates)
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory>('remove')
   const [templateName, setTemplateName] = useState('')
+  const { slot, controls } = useBatchSlot()
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<RenameResult | null>(null)
   const [error, setError] = useState('')
@@ -355,6 +357,7 @@ export function useAutoRename(): AutoRenameModel {
 
   function cancel() {
     cancelRef.current = true
+    slot.finish()
   }
 
   async function retry() {
@@ -371,7 +374,9 @@ export function useAutoRename(): AutoRenameModel {
     setError('')
     const items: RenameItemResult[] = []
     try {
+      await slot.enter()
       for (const pair of pairs) {
+        if (!await slot.checkpoint()) break
         if (cancelRef.current) break
         setProgress({ done: items.length, total: pairs.length, detail: pair.from.split(/[\\/]/).pop() || '' })
         try {
@@ -398,10 +403,12 @@ export function useAutoRename(): AutoRenameModel {
       ])))
       await history.record(items)
     } finally {
+      slot.finish()
       setRunning(false)
     }
   }
   useToolTask('auto-rename', {
+    ...controls,
     running, ...progress, cancel,
     outcome: cancelled ? 'cancelled' : result?.failed ? result.renamed ? 'partial' : 'failed' : 'success',
     retry: result?.failed ? retry : undefined,

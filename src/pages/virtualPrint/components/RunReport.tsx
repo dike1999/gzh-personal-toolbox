@@ -1,3 +1,4 @@
+import VirtualList from '../../../components/VirtualList'
 import './RunReport.css'
 import type { VirtualPrintModel } from '../useVirtualPrint'
 
@@ -65,14 +66,13 @@ export default function RunReport({ vm }: RunReportProps) {
           {batch.items[0].backupPath && <div className="report-path">备份 {batch.items[0].backupPath}</div>}
         </>
       ) : (
-        <ul className="batch-list">
-          {batch.items.map((item) => (
-            <li key={item.inputPath} className={`batch-item ${item.ok ? 'ok' : 'error'}`}>
+        <VirtualList className="batch-list" items={batch.items} height={38}>{item => (
+            <li key={item.inputPath} style={{ height: 38 }} className={`batch-item ${item.ok ? 'ok' : 'error'}`}>
               <span className="batch-icon">{item.cancelled ? '−' : item.ok ? '✓' : '×'}</span>
               <span className="batch-name" title={item.inputPath}>
                 {item.inputName}
               </span>
-              <span className="batch-detail">{item.ok ? (item.result?.hasSignature ? '签名已失效 · ' : '') + item.outputPath : item.message}</span>
+              <span className="batch-detail">{item.ok ? (item.result?.hasSignature ? '签名已失效 · ' : '') + (item.verifiedPages ? '已核验 ' + item.verifiedPages + ' 页 · ' : '') + item.outputPath : item.message}</span>
               {item.ok && item.outputPath && (
                 <button
                   className="status-link"
@@ -82,8 +82,7 @@ export default function RunReport({ vm }: RunReportProps) {
                 </button>
               )}
             </li>
-          ))}
-        </ul>
+          )}</VirtualList>
       )}
     </section>
   )

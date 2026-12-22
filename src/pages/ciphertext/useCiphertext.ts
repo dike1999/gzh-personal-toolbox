@@ -64,6 +64,7 @@ export interface CiphertextModel {
   setRectTemplatePage: (filePath: string, page: number) => void
   toggleManualMode: (filePath: string) => void
   toggleForceStandard: (filePath: string) => void
+  previewFile: (path: string) => void
   viewPage: (filePath: string, page: number) => Promise<void>
   preview: () => Promise<void>
   rework: (filePath: string) => void
@@ -243,7 +244,7 @@ export function useCiphertext(): CiphertextModel {
     if (stopped()) return
     const path = file.path
     setPreviews(current => [...current.filter(item => item.filePath !== path),
-      { filePath: path, pages: result.previews }])
+      { filePath: path, pages: result.previews }].slice(-8))
     setIssues(current => {
       const next = { ...current }
       for (const entry of result.pages) {
@@ -454,6 +455,10 @@ export function useCiphertext(): CiphertextModel {
     setRectTemplatePage,
     toggleManualMode,
     toggleForceStandard,
+    previewFile: path => {
+      refreshFile(path, pageCursors[path])
+      document.querySelector('.cipher-page')?.scrollTo({ top: 0 })
+    },
     viewPage,
     preview: () => {
       invalidate()

@@ -1,3 +1,4 @@
+import { grantFile, grantFolder } from './access'
 import { app, ipcMain, type IpcMainInvokeEvent, type BrowserWindow } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
@@ -68,6 +69,8 @@ export function registerWorkspace(getWindow: () => BrowserWindow | null) {
           if (!name.startsWith('.') && !name.startsWith('~$')) await visit(path.join(target, name), root)
         }
       } else if (stat.isFile() && extensions.test(target)) {
+        await grantFile(target)
+        if (documents) await grantFolder(path.dirname(target))
         files.push({ path: target, name: path.basename(target), size: stat.size, relativePath: path.relative(root, target) })
       }
     }

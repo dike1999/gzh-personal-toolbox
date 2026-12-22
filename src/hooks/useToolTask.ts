@@ -6,7 +6,11 @@ export const taskLabels = {
   cancelled: '已取消', warning: '需检查', skipped: '已跳过',
 }
 export type TaskOutcome = Exclude<keyof typeof taskLabels, 'running'>
-interface TaskState {
+interface Controls {
+  queueState?: 'active' | 'waiting' | 'paused' | 'idle'
+  togglePause?: () => void
+}
+interface TaskState extends Controls {
   running: boolean
   done?: number
   total?: number
@@ -15,7 +19,7 @@ interface TaskState {
   cancel?: () => void
   retry?: () => void
 }
-export interface Task {
+export interface Task extends Controls {
   tool: ToolId
   at: number
   state: keyof typeof taskLabels
@@ -79,6 +83,7 @@ export function clearTasks() {
 
 export function useToolTask(tool: ToolId, status: TaskState) {
   const { running, done, total, detail, outcome } = status
+  const { queueState, togglePause } = status
   const canCancel = !!status.cancel
   const canRetry = !!status.retry
   const latest = useRef(status)
@@ -97,6 +102,7 @@ export function useToolTask(tool: ToolId, status: TaskState) {
     const state = running ? 'running' : outcome ?? 'success'
     const row: Task = {
       tool, at: previous?.at ?? Date.now(), state, done, total, detail,
+      queueState, togglePause: running ? togglePause : undefined,
       cancel: running && canCancel ? () => latest.current.cancel?.() : undefined,
       retry: !running && canRetry ? () => latest.current.retry?.() : undefined,
     }
@@ -109,5 +115,5 @@ export function useToolTask(tool: ToolId, status: TaskState) {
       void saveTasks()
       notify(TOOLS.find(t => t.id === tool)?.name + ' · ' + taskLabels[state], tool)
     }
-  }, [tool, running, done, total, detail, outcome, canCancel, canRetry])
+  }, [tool, running, done, total, detail, outcome, canCancel, canRetry, queueState, togglePause])
 }

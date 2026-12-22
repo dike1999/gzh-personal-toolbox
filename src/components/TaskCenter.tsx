@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Activity, RotateCcw, Square, Trash2, X } from 'lucide-react'
+import { Activity, Pause, Play, RotateCcw, Square, Trash2, X } from 'lucide-react'
 import { clearTasks, taskLabels, useTasks } from '../hooks/useToolTask'
 import { TOOLS, type ToolId } from '../shared/tools'
 import './TaskCenter.css'
@@ -29,7 +29,7 @@ export default function TaskCenter({ collapsed, select }: { collapsed: boolean; 
               <button className="task-main" onClick={() => { dialog.current?.close(); select(row.tool) }}>
                 <span>
                   <strong>{TOOLS.find(t => t.id === row.tool)?.name}</strong>
-                  <span className={'rail-task is-' + row.state}>{taskLabels[row.state]}</span>
+                  <span className={'rail-task is-' + row.state}>{row.queueState === 'waiting' ? '排队中' : row.queueState === 'paused' ? '已暂停' : taskLabels[row.state]}</span>
                 </span>
                 <small>{new Date(row.at).toLocaleString('zh-CN')}{row.total ? ' · ' + (row.done ?? 0) + ' / ' + row.total : ''}</small>
                 {row.state === 'running' && <>
@@ -37,6 +37,10 @@ export default function TaskCenter({ collapsed, select }: { collapsed: boolean; 
                   {row.detail && <small>{row.detail}</small>}
                 </>}
               </button>
+              {row.togglePause && row.queueState !== 'waiting' && <button onClick={row.togglePause}
+                title={row.queueState === 'paused' ? '继续任务' : '暂停任务'}>
+                {row.queueState === 'paused' ? <><Play size={14} />继续</> : <><Pause size={14} />暂停</>}
+              </button>}
               {row.cancel && <button title="取消任务" onClick={row.cancel}><Square size={14} />取消</button>}
               {row.retry && <button title="仅重试失败项" onClick={() => {
                 dialog.current?.close()

@@ -19,8 +19,20 @@ import CiphertextPage from './pages/ciphertext/CiphertextPage'
 import { useAppConfig } from './pages/appConfig/useAppConfig'
 import CommandPalette from './components/CommandPalette'
 
+const activeToolKey = 'toolbox.activeTool'
+
+function initialToolId(): ToolId {
+  try {
+    const saved = sessionStorage.getItem(activeToolKey)
+    return TOOLS.find(tool => tool.id === saved)?.id ?? 'virtual-print'
+  } catch {
+    return 'virtual-print'
+  }
+}
+
 function App() {
-  const [activeToolId, setActiveToolId] = useState<ToolId>('virtual-print')
+  const [activeToolId, setActiveToolId] = useState<ToolId>(initialToolId)
+  const [visited, setVisited] = useState<ToolId[]>(() => [activeToolId])
   const [toolOrder, setToolOrder] = useState<ToolId[]>(() => {
     try {
       const raw = localStorage.getItem('toolbox.toolOrder')
@@ -76,6 +88,11 @@ function App() {
 
   useEffect(() => {
     document.title = activeTool.name
+    try {
+      sessionStorage.setItem(activeToolKey, activeTool.id)
+    } catch {
+      // Navigation still works when session storage is unavailable.
+    }
   }, [activeTool])
 
   useEffect(() => {
@@ -109,7 +126,6 @@ function App() {
     ciphertext: <CiphertextPage />,
     'virtual-print': <VirtualPrintPage vm={virtualPrint} />,
   }
-  const [visited, setVisited] = useState<ToolId[]>(['virtual-print'])
   function selectTool(id: ToolId) {
     setVisited(prev => prev.includes(id) ? prev : [...prev, id])
     setActiveToolId(id)

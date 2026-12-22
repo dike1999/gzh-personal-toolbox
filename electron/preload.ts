@@ -25,6 +25,10 @@ const ciphertextApi: CiphertextApi = {
 contextBridge.exposeInMainWorld('ciphertextApi', ciphertextApi)
 
 const pdfApi: PdfApi = {
+  pauseBatch: (kind, paused) => ipcRenderer.invoke('pdf:pause', kind, paused),
+  recovery: kind => ipcRenderer.invoke('pdf:recovery', kind),
+  resume: kind => ipcRenderer.invoke('pdf:resume', kind),
+  discardRecovery: kind => ipcRenderer.invoke('pdf:discard', kind),
   cancelBatch: (kind) => ipcRenderer.invoke('pdf:cancel-batch', kind),
   pickFiles: () => ipcRenderer.invoke('pdf:pick-files'),
   pickFolder: () => ipcRenderer.invoke('pdf:pick-folder'),
@@ -128,10 +132,24 @@ const settingsApi: SettingsApi = {
 
 contextBridge.exposeInMainWorld('settingsApi', settingsApi)
 
+// Capture native file paths in the isolated preload, never trust arbitrary renderer paths.
+let dropped: string[] = []
+window.addEventListener('drop', event => {
+  if (!event.isTrusted) return
+  dropped = Array.from(event.dataTransfer?.files ?? [], file => (file as File & { path: string }).path)
+  window.setTimeout(() => { dropped = [] }, 0)
+}, true)
+
 const workspaceApi: import('../src/shared/types').WorkspaceApi = {
   getHistory: (key) => ipcRenderer.invoke('workspace:history', key),
   setHistory: (key, content) => ipcRenderer.invoke('workspace:save-history', key, content),
-  readDrop: (paths, documents) => ipcRenderer.invoke('workspace:drop', paths, documents),
+  readDrop: (paths, documents) => {
+    if (!dropped.length || !Array.isArray(paths) || paths.length !== dropped.length ||
+      paths.some((item, index) => item !== dropped[index])) return Promise.resolve([])
+    const files = dropped
+    dropped = []
+    return ipcRenderer.invoke('workspace:drop', files, documents === true)
+  },
   cancelLocal: (kind) => ipcRenderer.invoke('local-tools:cancel', kind),
 }
 contextBridge.exposeInMainWorld('workspaceApi', workspaceApi)

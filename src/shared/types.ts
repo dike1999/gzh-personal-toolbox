@@ -54,7 +54,20 @@ export interface PdfOutputOptions {
   outputDir?: string
 }
 
+export type PdfKind = 'print' | 'watermark'
+
+export interface PdfRecovery {
+  pending: number
+  skipped: number
+  total: number
+  outputMode: PdfOutputMode
+  suffix: string
+  outputDir: string
+}
+
 export interface PdfBatchItem {
+  signed?: boolean
+  verifiedPages?: number
   backupPath?: string
   cancelled?: boolean
   inputPath: string
@@ -77,6 +90,9 @@ export interface PdfBatchResult {
 
 export interface PdfBatchProgress {
   phase?: 'inspect' | 'write'
+  etaSeconds?: number
+  concurrency?: number
+  paused?: boolean
   done: number
   total: number
   currentName: string
@@ -152,6 +168,7 @@ export interface WatermarkOptions {
 }
 
 export interface WatermarkItemResult {
+  verifiedPages?: number
   backupPath?: string
   cancelled?: boolean
   signed?: boolean
@@ -195,6 +212,10 @@ export type PdfBatchResponse =
   | { ok: false; code: PdfErrorCode; message: string }
 
 export interface PdfApi {
+  pauseBatch: (kind: PdfKind, paused: boolean) => Promise<void>
+  recovery: (kind: PdfKind) => Promise<PdfRecovery | null>
+  resume: (kind: PdfKind) => Promise<PdfBatchResponse>
+  discardRecovery: (kind: PdfKind) => Promise<void>
   cancelBatch: (kind: 'print' | 'watermark') => Promise<void>
   pickFiles: () => Promise<PdfFileInfo[]>
   pickFolder: () => Promise<PdfFolderPickResult>

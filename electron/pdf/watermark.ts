@@ -2,7 +2,6 @@ import { watermarkPoints } from '../../src/shared/watermarkPlacement.ts'
 import { promises as fs } from 'node:fs'
 import {
   degrees,
-  EncryptedPDFError,
   PDFDocument,
   PDFDict,
   PDFHexString,
@@ -12,7 +11,7 @@ import {
   PDFRef,
   PDFString,
 } from 'pdf-lib'
-import { PdfProcessError, prepareDocumentForEditing, findSignedFlag } from './processor.ts'
+import { isEncryptedPdf, PdfProcessError, prepareDocumentForEditing, findSignedFlag } from './processor.ts'
 import { commitPdf, type WriteGuard } from './commit.ts'
 import type {
   WatermarkImage,
@@ -209,7 +208,7 @@ export async function processWatermarkPdf(
   try {
     doc = await PDFDocument.load(bytes, { updateMetadata: false })
   } catch (error) {
-    if (error instanceof EncryptedPDFError) {
+    if (isEncryptedPdf(error)) {
       throw new PdfProcessError('encrypted', '密码保护的 PDF 暂不支持，后续接入解密能力')
     }
     throw new PdfProcessError('invalid', `无法解析该 PDF：${(error as Error).message}`)

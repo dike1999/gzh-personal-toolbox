@@ -1,3 +1,5 @@
+import VirtualList from '../../../components/VirtualList'
+import PdfStatus from '../../../components/PdfStatus'
 import { ChevronDown, ChevronUp, Files, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import PdfQueue from '../../../components/PdfQueue'
@@ -6,9 +8,23 @@ import WatermarkDocument from './WatermarkDocument'
 import './WatermarkViewer.css'
 
 export default function WatermarkViewer({ model }: { model: AutoWatermarkModel }) {
+  const [sleeping, setSleeping] = useState(false)
   const [full, setFull] = useState(false)
   const [open, setOpen] = useState(false)
   const pane = useRef<HTMLElement>(null)
+  useEffect(() => {
+    let timer: number | undefined
+    const observer = new IntersectionObserver(([entry]) => {
+      window.clearTimeout(timer)
+      if (entry.isIntersecting) setSleeping(false)
+      else timer = window.setTimeout(() => setSleeping(true), 60000)
+    })
+    if (pane.current) observer.observe(pane.current)
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(timer)
+    }
+  }, [])
   const drawer = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const sync = () => setFull(!!pane.current && document.fullscreenElement === pane.current)
@@ -39,8 +55,8 @@ export default function WatermarkViewer({ model }: { model: AutoWatermarkModel }
 
   return (
     <section className="wm-preview" ref={pane}>
-      <WatermarkDocument key={model.selectedFile?.path} model={model} full={full}
-        toggleFull={() => full ? document.exitFullscreen() : pane.current?.requestFullscreen()} />
+      {!sleeping && <WatermarkDocument key={model.selectedFile?.path} model={model} full={full}
+        toggleFull={() => full ? document.exitFullscreen() : pane.current?.requestFullscreen()} />}
       <div className="wm-foot" ref={drawer}>
         <button className="wm-files" title={model.selectedFile?.name ?? '待处理文件'} aria-expanded={open}
           disabled={!model.files.length && !model.result} onClick={() => setOpen(!open)}>
@@ -54,7 +70,7 @@ export default function WatermarkViewer({ model }: { model: AutoWatermarkModel }
             <span>待处理文件 · {model.files.length}</span>
             <button className="icon-btn" title="收起" onClick={() => setOpen(false)}><X size={16} /></button>
           </div>
-          <PdfQueue files={model.files} selected={model.selectedFile?.path} running={model.running}
+          <PdfQueue checked={model.job.checked} setChecked={model.job.setChecked} onRetry={model.retry} files={model.files} selected={model.selectedFile?.path} running={model.running}
             onSelect={path => { model.selectFile(path); setOpen(false) }}
             onRemove={model.removeFiles} results={model.result?.items} />
           {model.result && (
@@ -67,13 +83,12 @@ export default function WatermarkViewer({ model }: { model: AutoWatermarkModel }
                   {model.result.failed > 0 ? ` · 失败 ${model.result.failed}` : ''}
                 </span>
               </div>
-              <ul className="wm-result-list">
-                {model.result.items.map((item) => (
-                  <li key={item.inputPath} className={item.ok ? 'ok' : 'error'}>
+              <VirtualList className="wm-result-list" items={model.result.items} height={38}>{item => (
+                  <li key={item.inputPath} style={{ height: 38 }} className={item.ok ? 'ok' : 'error'}>
                     <span>{item.cancelled ? '−' : item.ok ? '✓' : '×'}</span>
                     <span className="wm-file-name">{item.inputName}</span>
                     <span className="wm-result-detail">
-                      {item.ok ? `${item.pages ?? 0} 页 · ${item.outputPath}` : item.message}
+                      {item.ok ? `${item.verifiedPages ? `已核验 ${item.verifiedPages} 页` : `${item.pages} 页`} · ${item.outputPath}` : item.message}
                     </span>
                     {item.ok && item.outputPath && (
                       <button
@@ -84,19 +99,15 @@ export default function WatermarkViewer({ model }: { model: AutoWatermarkModel }
                       </button>
                     )}
                   </li>
-                ))}
-              </ul>
+                )}</VirtualList>
             </div>
           )}
         </div>}
-        {model.running && model.progress && <div className="wm-progress">
-          <span>{model.progress.phase === 'inspect' ? '预检' : '写入'} {model.progress.done} / {model.progress.total}</span>
-          <progress aria-label="处理进度" max={model.progress.total || 1} value={model.progress.done} />
-        </div>}
+        <PdfStatus job={model.job} progress={model.progress} resume={model.resume} />
         {model.error && <span className="wm-error" role="alert" title={model.error}>{model.error}</span>}
         {model.running ? <button className="btn-clear" onClick={model.cancel}>取消任务</button> : (
-          <button className="btn-primary" onClick={model.run} disabled={!model.files.length || !model.preview}>
-            开始打水印{model.files.length > 1 && `（${model.files.length}）`}
+          <button className="btn-primary" onClick={model.run} disabled={!model.targetCount || !model.preview || !!model.job.recovery}>
+            {model.job.checked.length ? '勾选打水印' : '开始打水印'}{model.files.length > 1 && `（${model.targetCount}）`}
           </button>
         )}
       </div>

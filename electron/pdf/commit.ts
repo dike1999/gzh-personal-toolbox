@@ -4,7 +4,7 @@ import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 
 export interface WriteGuard {
-  signal: AbortSignal
+  signal: Pick<AbortSignal, 'throwIfAborted'>
   backup: boolean
   source: string
   allowSigned: boolean
@@ -52,6 +52,8 @@ export async function commitPdf(
       await fs.rename(temp, output)
     } else {
       // 发布完整副本时保证目标不存在，不让并行写入覆盖已有文件。
+      if (guard && await fileVersion(input) !== guard.source) throw new Error('原件已发生变化')
+      guard?.signal.throwIfAborted()
       await fs.link(temp, output)
     }
     return backupPath
