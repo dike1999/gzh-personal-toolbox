@@ -5,9 +5,9 @@ import type {
   CiphertextAssemblePage,
   CiphertextPageResult,
 } from '../../../shared/types'
-import { recognizeImage } from './ocr'
+import { recognizeImage } from '../../../lib/ocr'
 import { checkCancelled, processPages, resolveWindow } from './batch'
-import type { Box, OcrLine } from './ocr'
+import type { Box, OcrLine } from '../../../lib/ocr'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 

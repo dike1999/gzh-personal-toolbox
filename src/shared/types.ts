@@ -236,6 +236,7 @@ export interface PdfApi {
     handler: (progress: PdfBatchProgress) => void,
   ) => () => void
   readPdf: (targetPath: string) => Promise<Uint8Array | null>
+  readOcrAsset: (name: 'det' | 'rec' | 'dict') => Promise<Uint8Array>
   preview: (targetPath: string) => Promise<void>
   print: (targetPath: string) => Promise<void>
   showInFolder: (targetPath: string) => Promise<void>

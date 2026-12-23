@@ -1,6 +1,6 @@
 import type { OcrLine } from './ocr'
-import ortMjs from '../../../assets/ort/ort-wasm-simd-threaded.jsep.mjs?url'
-import ortWasm from '../../../assets/ort/ort-wasm-simd-threaded.jsep.wasm?url'
+import ortMjs from '../assets/ort/ort-wasm-simd-threaded.jsep.mjs?url'
+import ortWasm from '../assets/ort/ort-wasm-simd-threaded.jsep.wasm?url'
 import Ocr from '@gutenye/ocr-browser'
 import { env } from 'onnxruntime-web'
 

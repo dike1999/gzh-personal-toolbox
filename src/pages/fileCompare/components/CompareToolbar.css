@@ -1,0 +1,217 @@
+.cmp-toolbar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px var(--space-lg) 12px;
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper);
+}
+
+.cmp-toolbar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cmp-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cmp-title h1 {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.cmp-subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  color: var(--color-muted);
+}
+
+.cmp-toolbar-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cmp-result-chip {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cmp-result-chip.is-diff {
+  background: color-mix(in oklab, #d97706 16%, transparent);
+  color: #b45309;
+}
+
+.cmp-result-chip.is-ok {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+:root[data-theme='dark'] .cmp-result-chip.is-diff {
+  color: #fbbf24;
+}
+
+.cmp-btn {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out),
+    background-color var(--dur-micro) var(--ease-out);
+}
+
+.cmp-btn:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.cmp-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cmp-btn-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.cmp-btn-primary:hover:not(:disabled) {
+  color: var(--color-accent-ink);
+  background: color-mix(in oklab, var(--color-accent) 88%, black);
+}
+
+.cmp-btn-small {
+  flex: none;
+  height: 28px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.cmp-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+}
+
+.cmp-swap {
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.cmp-swap:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.cmp-swap:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cmp-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cmp-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--color-ink-2);
+}
+
+.cmp-progress-head span:last-child {
+  font-family: var(--font-outlier);
+  font-size: 10.5px;
+  color: var(--color-accent);
+}
+
+.cmp-progress-track {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-paper-3);
+  border: var(--rule-hair) solid var(--color-rule);
+}
+
+.cmp-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--color-accent);
+  transform-origin: left center;
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.cmp-progress-fill.is-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, oklch(100% 0 0 / 0.55), transparent);
+  animation: progress-shine 1.2s var(--ease-in-out) infinite;
+}
+
+.cmp-alert {
+  padding: 7px 10px;
+  border-radius: var(--radius-part);
+  font-size: 11.5px;
+}
+
+.cmp-alert.is-error {
+  background: var(--color-bad-soft);
+  color: var(--color-bad);
+}
+
+.cmp-alert.is-warn {
+  background: color-mix(in oklab, #d97706 12%, transparent);
+  color: #b45309;
+}
+
+:root[data-theme='dark'] .cmp-alert.is-warn {
+  color: #fbbf24;
+}

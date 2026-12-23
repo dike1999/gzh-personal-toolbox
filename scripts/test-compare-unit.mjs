@@ -1,0 +1,136 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { compareCharText } from '../src/pages/fileCompare/lib/diff.ts'
+import { buildPageFields } from '../src/pages/fileCompare/lib/fields.ts'
+import { compareDocuments } from '../src/pages/fileCompare/lib/align.ts'
+
+const meta = {
+  id: 'p1-field',
+  page: 1,
+  location: '第 1 页 · 字段',
+  isFilled: true,
+  highlighted: false,
+  hasOcr: false,
+  orderY: 0,
+  orderX: 0,
+}
+
+function run(id, text, box, source = 'text') {
+  return {
+    id,
+    text,
+    box: { x0: box[0], y0: box[1], x1: box[2], y1: box[3] },
+    source,
+    score: source === 'ocr' ? 0.99 : 1,
+  }
+}
+
+function pageData(runs, extra = {}) {
+  return {
+    page: 1,
+    width: 595,
+    height: 842,
+    runs,
+    checkboxes: [],
+    highlights: [],
+    hLines: [],
+    ...extra,
+  }
+}
+
+function docData(runs) {
+  return { name: 'synthetic.pdf', path: '/synthetic.pdf', pages: [pageData(runs)] }
+}
+
+function charsOf(text) {
+  return Array.from(text).map((ch) => ({ ch, box: { x0: 0, y0: 0, x1: 1, y1: 1 } }))
+}
+
+test('文本层严格区分标点与漏字', () => {
+  const punct = compareCharText(charsOf('10'), charsOf('10.'), meta)
+  assert.ok(punct)
+  assert.equal(punct.type, '空格符号不符')
+  assert.ok(punct.bSpans.some((span) => span.kind === 'space' && span.text.includes('.')))
+
+  const missing = compareCharText(
+    charsOf('1001,1002,1003,1004'),
+    charsOf('1001,1002,1004'),
+    meta,
+  )
+  assert.ok(missing)
+  assert.equal(missing.type, '文字不符')
+  assert.ok(missing.aSpans.some((span) => span.kind === 'removed' && span.text.includes('1003')))
+})
+
+test('双边 OCR 忽略纯空格，文本与 OCR 混合字段严格上报空格差异', () => {
+  const ocrA = run('a', 'Alpha 42', [100, 100, 180, 112], 'ocr')
+  const ocrB = run('b', 'Alpha42', [100, 100, 172, 112], 'ocr')
+  assert.equal(compareDocuments(docData([ocrA]), docData([ocrB])).diffs.length, 0)
+
+  const textA = run('a', 'Alpha 42', [100, 100, 180, 112], 'text')
+  const mixed = compareDocuments(docData([textA]), docData([ocrB])).diffs
+  assert.equal(mixed.length, 1)
+  assert.equal(mixed[0].type, '空格符号不符')
+  assert.equal(mixed[0].hasOcr, true)
+})
+
+test('冒号标签不会吞并后续正文段落', () => {
+  const salutation = run('s', '示例说明：', [60, 200, 150, 210])
+  const line1Text = '这是一段用于验证跨行段落归并逻辑的合成文本，不包含任何真实业务字段，'
+  const line2Text = '也不包含个人信息。'
+  const line1 = run('l1', line1Text, [70, 220, 500, 230], 'ocr')
+  const line2 = run('l2', line2Text, [60, 240, 300, 250], 'ocr')
+  const fields = buildPageFields(pageData([salutation, line1, line2])).fields
+  assert.ok(fields.some((field) => field.text === line1Text + line2Text))
+  assert.equal(fields.some((field) => field.text === line1Text), false)
+})
+
+test('OCR 漏掉列表标记时按缩进拆行', () => {
+  const item1 = run('a', '（一）合成测试条款一；', [70, 300, 210, 310], 'ocr')
+  const item2 = run('b', '合成测试条款二用于验证缩进拆行逻辑', [95, 318, 520, 328], 'ocr')
+  const fields = buildPageFields(pageData([item1, item2])).fields
+  assert.ok(fields.some((field) => field.text === item1.text))
+  assert.ok(fields.some((field) => field.text === item2.text))
+  assert.equal(fields.some((field) => field.text === item1.text + item2.text), false)
+})
+
+test('表格单元格标签可按横线区域关联到顶部数值', () => {
+  const label = run('label', '示例字段', [50, 180, 110, 190])
+  const value = run('value', '1001,1002,1003,1004', [120, 100, 280, 110], 'ocr')
+  const hLines = [
+    { y: 80, x0: 36, x1: 552 },
+    { y: 240, x0: 36, x1: 552 },
+    { y: 700, x0: 36, x1: 552 },
+  ]
+  const fields = buildPageFields(pageData([label, value], { hLines })).fields
+  const field = fields.find((item) => item.text === value.text)
+  assert.ok(field)
+  assert.equal(field.label, '示例字段')
+})
+
+test('冒号标签仍能配对下一行的短数值', () => {
+  const label = run('code-label', '示例编号：', [100, 60, 160, 72])
+  const value = run('code-value', 'TEST-CODE-0001', [170, 85, 300, 96], 'ocr')
+  const fields = buildPageFields(pageData([label, value])).fields
+  const paired = fields.find((field) => field.text === value.text)
+  assert.ok(paired)
+  assert.equal(paired.label, '示例编号')
+  assert.equal(paired.role, 'value')
+})
+
+test('OCR 标签搭配文本层数值时，差值不标记为图片识别', () => {
+  const label = run('code-label', '示例编号：', [100, 60, 160, 72], 'ocr')
+  const value = run('code-value', 'TEST-CODE-0002', [170, 85, 280, 96], 'text')
+  const fields = buildPageFields(pageData([label, value])).fields
+  const paired = fields.find((field) => field.text === value.text)
+  assert.ok(paired)
+  assert.equal(paired.label, '示例编号')
+  assert.equal(paired.hasOcr, false)
+  assert.equal(paired.labelHasOcr, true)
+
+  const ocrValue = run('code-value-ocr', 'TEST-CODE-0003', [170, 85, 280, 96], 'ocr')
+  const ocrFields = buildPageFields(pageData([label, ocrValue])).fields
+  const pairedOcr = ocrFields.find((field) => field.text === ocrValue.text)
+  assert.ok(pairedOcr)
+  assert.equal(pairedOcr.hasOcr, true)
+})
