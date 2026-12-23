@@ -1,10 +1,10 @@
 import './CompareLegend.css'
 
 const LEGEND = [
-  { kind: 'removed', label: '缺漏（浅红底）' },
-  { kind: 'added', label: '多出（浅绿底）' },
-  { kind: 'replace', label: '替换（浅黄底）' },
-  { kind: 'space', label: '空格符号（浅蓝底）' },
+  { kind: 'removed', label: '缺漏（红/删除线）' },
+  { kind: 'added', label: '多出（绿/下划线）' },
+  { kind: 'replace', label: '替换（黄底）' },
+  { kind: 'space', label: '空格符号（蓝框）' },
   { kind: 'checkbox', label: '勾选不符（橙框）' },
   { kind: 'source', label: '原文件标黄' },
 ]

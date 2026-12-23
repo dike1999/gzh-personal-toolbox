@@ -4,18 +4,11 @@ import { compareCharText } from '../src/pages/fileCompare/lib/diff.ts'
 import { buildPageFields } from '../src/pages/fileCompare/lib/fields.ts'
 import { compareDocuments } from '../src/pages/fileCompare/lib/align.ts'
 import {
-  addCalibrationRule,
-  makeCalibrationRegion,
-  matchFieldRegions,
-  sanitizeCalibrationRules,
-} from '../src/pages/fileCompare/lib/calibration.ts'
-import {
   applyRoleOverrides,
   countDiffsByPage,
   filterDiffs,
   filterSuppressedDiffs,
   isFixedSymbolDiff,
-  sortFilledFirst,
 } from '../src/pages/fileCompare/lib/report.ts'
 
 const meta = {
@@ -120,23 +113,6 @@ test('角色校正与页码统计', () => {
   )
 })
 
-test('角色校正后填写内容固定置顶', () => {
-  const diffs = [
-    makeDiff('a', { isFilled: false }),
-    makeDiff('b', { isFilled: true }),
-    makeDiff('c', { isFilled: false }),
-    makeDiff('d', { isFilled: true }),
-  ]
-  const overridden = applyRoleOverrides(
-    diffs,
-    new Map([
-      ['a', true],
-      ['b', false],
-    ]),
-  )
-  assert.deepEqual(sortFilledFirst(overridden).map((diff) => diff.id), ['a', 'd', 'b', 'c'])
-})
-
 test('文本层严格区分标点与漏字', () => {
   const punct = compareCharText(charsOf('10'), charsOf('10.'), meta)
   assert.ok(punct)
@@ -163,65 +139,6 @@ test('双边 OCR 忽略纯空格，文本与 OCR 混合字段严格上报空格�
   assert.equal(mixed.length, 1)
   assert.equal(mixed[0].type, '空格符号不符')
   assert.equal(mixed[0].hasOcr, true)
-})
-
-test('区域校准可校正文字字段的填写内容角色', () => {
-  const docA = docData([
-    run('label-a', 'Name:', [60, 100, 110, 112]),
-    run('value-a', 'Alice', [120, 100, 170, 112]),
-  ])
-  const docB = docData([
-    run('label-b', 'Name:', [60, 100, 110, 112]),
-    run('value-b', 'Alicia', [120, 100, 180, 112]),
-  ])
-  const base = compareDocuments(docA, docB)
-  const baseDiff = base.diffs.find((diff) => diff.location.includes('Name'))
-  assert.ok(baseDiff)
-  assert.equal(baseDiff.isFilled, true)
-  assert.ok(base.fieldRegionsA[0].some((region) => region.role === 'value' && region.kind === 'field'))
-
-  const fixedRule = makeCalibrationRegion(1, { x0: 115, y0: 95, x1: 190, y1: 118 }, 595, 842, 'fixed')
-  const fixed = compareDocuments(docA, docB, [fixedRule])
-  assert.equal(fixed.diffs.find((diff) => diff.location.includes('Name'))?.isFilled, false)
-  assert.ok(fixed.fieldRegionsA[0].some((region) => region.role === 'fixed'))
-
-  const valueRule = makeCalibrationRegion(1, { x0: 115, y0: 95, x1: 190, y1: 118 }, 595, 842, 'value')
-  const restored = compareDocuments(docA, docB, [fixedRule, valueRule])
-  assert.equal(restored.diffs.find((diff) => diff.location.includes('Name'))?.isFilled, true)
-})
-
-test('区域校准可校正勾选项角色', () => {
-  const checkboxBox = { x0: 100, y0: 200, x1: 116, y1: 216 }
-  const pageA = pageData([], {
-    checkboxes: [{ id: 'a1', box: checkboxBox, checked: true, source: 'vector' }],
-  })
-  const pageB = pageData([], {
-    checkboxes: [{ id: 'b1', box: checkboxBox, checked: false, source: 'vector' }],
-  })
-  const docA = { name: 'a.pdf', path: '/a.pdf', pages: [pageA] }
-  const docB = { name: 'b.pdf', path: '/b.pdf', pages: [pageB] }
-  const base = compareDocuments(docA, docB)
-  const baseDiff = base.diffs.find((diff) => diff.type === '勾选不符')
-  assert.ok(baseDiff)
-  assert.equal(baseDiff.isFilled, true)
-  const rule = makeCalibrationRegion(1, { x0: 95, y0: 195, x1: 125, y1: 221 }, 595, 842, 'fixed')
-  const fixed = compareDocuments(docA, docB, [rule])
-  assert.equal(fixed.diffs.find((diff) => diff.type === '勾选不符')?.isFilled, false)
-})
-
-test('校准规则会校验输入并覆盖同区域旧规则', () => {
-  const rule = makeCalibrationRegion(1, { x0: 100, y0: 200, x1: 200, y1: 240 }, 595, 842, 'fixed')
-  assert.deepEqual(sanitizeCalibrationRules([rule, { ...rule, x0: 2, x1: 3 }, null]), [rule])
-  const next = addCalibrationRule([rule], { ...rule, role: 'value' })
-  assert.equal(next.length, 1)
-  assert.equal(next[0].role, 'value')
-  const regions = [{
-    box: { x0: 100, y0: 200, x1: 200, y1: 240 },
-    hitBox: { x0: 60, y0: 195, x1: 210, y1: 245 },
-    role: 'value',
-    kind: 'field',
-  }]
-  assert.equal(matchFieldRegions(regions, { x0: 70, y0: 200, x1: 150, y1: 230 }, 595, 842).length, 1)
 })
 
 test('冒号标签不会吞并后续正文段落', () => {

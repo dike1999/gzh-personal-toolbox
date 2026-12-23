@@ -1,12 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { PdfFileInfo } from '../../shared/types'
 import { compareDocuments } from './lib/align'
-import {
-  addCalibrationRule,
-  clearCalibrationRules,
-  loadCalibrationRules,
-  saveCalibrationRules,
-} from './lib/calibration'
 import { extractDocument } from './lib/extract'
 import {
   applyRoleOverrides,
@@ -14,10 +8,9 @@ import {
   filterDiffs,
   filterSuppressedDiffs,
   isFixedSymbolDiff,
-  sortFilledFirst,
   type DiffFilter,
 } from './lib/report'
-import type { CalibrationRegion, CompareResult, DiffItem, DocumentData } from './types'
+import type { CompareResult, DiffItem } from './types'
 
 export type CompareLayout = 'split' | 'stacked'
 export type { DiffFilter } from './lib/report'
@@ -52,9 +45,6 @@ export interface FileCompareModel {
   selectedDiff: DiffItem | null
   reportedDiffs: DiffItem[]
   pageDiffCounts: number[]
-  calibrationRules: CalibrationRegion[]
-  calibrationCount: number
-  compareToken: number
   filledCount: number
   fixedCount: number
   exactCount: number
@@ -83,8 +73,6 @@ export interface FileCompareModel {
   setZoom: (zoom: number) => void
   setPage: (page: number) => void
   selectDiff: (id: string) => void
-  applyCalibration: (region: CalibrationRegion) => void
-  clearCalibration: () => void
 }
 
 const LAYOUT_KEY = 'toolbox.compareLayout'
@@ -133,10 +121,6 @@ export function useFileCompare(): FileCompareModel {
   const [suppressScope, setSuppressScopeState] = useState<'remember' | 'session'>('remember')
   const [revealSuppressed, setRevealSuppressedState] = useState(false)
   const [roleOverrides, setRoleOverrides] = useState<Map<string, boolean>>(() => new Map())
-  const [calibrationRules, setCalibrationRules] = useState<CalibrationRegion[]>(loadCalibrationRules)
-  const calibrationRulesRef = useRef(calibrationRules)
-  const docsRef = useRef<{ a: DocumentData; b: DocumentData } | null>(null)
-  const [compareToken, setCompareToken] = useState(0)
   const [zoom, setZoomState] = useState(100)
   const [page, setPageState] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -149,7 +133,6 @@ export function useFileCompare(): FileCompareModel {
     setRunning(true)
     setError('')
     setResult(null)
-    docsRef.current = null
     setSelectedId(null)
     setReviewedIds(new Set())
     setRoleOverrides(new Map())
@@ -174,11 +157,9 @@ export function useFileCompare(): FileCompareModel {
       setProgress({ phase: 'compare', label: '对齐字段并生成差异清单', done: 0, total: 1 })
       await new Promise((resolve) => window.setTimeout(resolve, 0))
       if (!current()) return
-      docsRef.current = { a: docA, b: docB }
-      const nextResult = compareDocuments(docA, docB, calibrationRulesRef.current)
+      const nextResult = compareDocuments(docA, docB)
       if (!current()) return
       setResult(nextResult)
-      setCompareToken((value) => value + 1)
       const reportable = suppressFixedSymbolDiffs
         ? filterSuppressedDiffs(nextResult.diffs)
         : nextResult.diffs
@@ -222,7 +203,6 @@ export function useFileCompare(): FileCompareModel {
         else {
           runIdRef.current += 1
           setResult(null)
-          docsRef.current = null
           setSelectedId(null)
           setReviewedIds(new Set())
           setRoleOverrides(new Map())
@@ -242,7 +222,6 @@ export function useFileCompare(): FileCompareModel {
         else {
           runIdRef.current += 1
           setResult(null)
-          docsRef.current = null
           setSelectedId(null)
           setReviewedIds(new Set())
           setRoleOverrides(new Map())
@@ -298,7 +277,6 @@ export function useFileCompare(): FileCompareModel {
       setFileB(fileA)
       setFileA(null)
       setResult(null)
-      docsRef.current = null
       setSelectedId(null)
       setReviewedIds(new Set())
       setRoleOverrides(new Map())
@@ -307,7 +285,6 @@ export function useFileCompare(): FileCompareModel {
       setFileA(fileB)
       setFileB(null)
       setResult(null)
-      docsRef.current = null
       setSelectedId(null)
       setReviewedIds(new Set())
       setRoleOverrides(new Map())
@@ -325,7 +302,6 @@ export function useFileCompare(): FileCompareModel {
     setFileA(null)
     setFileB(null)
     setResult(null)
-    docsRef.current = null
     setRunning(false)
     setProgress(null)
     setError('')
@@ -354,50 +330,12 @@ export function useFileCompare(): FileCompareModel {
   }, [result])
 
   const setZoom = useCallback((next: number) => {
-    if (!Number.isFinite(next)) return
-    setZoomState(Math.max(60, Math.min(240, next)))
+    setZoomState(Math.max(60, Math.min(240, Math.round(next))))
   }, [])
-
-  const rebuildResult = useCallback((nextRules: CalibrationRegion[]) => {
-    const docs = docsRef.current
-    if (!docs) return
-    const nextResult = compareDocuments(docs.a, docs.b, nextRules)
-    setResult(nextResult)
-    const nextReported = suppressFixedSymbolDiffs && !revealSuppressed
-      ? filterSuppressedDiffs(nextResult.diffs)
-      : nextResult.diffs
-    const nextVisible = filterDiffs(filter, nextReported, reviewedIds)
-    if (selectedId && nextVisible.some((diff) => diff.id === selectedId)) return
-    const first = nextVisible[0]
-    if (first) {
-      setSelectedId(first.id)
-      setPageState(first.page)
-      setFocusToken((value) => value + 1)
-    } else {
-      setSelectedId(null)
-    }
-  }, [filter, revealSuppressed, reviewedIds, selectedId, suppressFixedSymbolDiffs])
-
-  const applyCalibration = useCallback((region: CalibrationRegion) => {
-    const nextRules = addCalibrationRule(calibrationRulesRef.current, region)
-    if (nextRules === calibrationRulesRef.current) return
-    calibrationRulesRef.current = nextRules
-    setCalibrationRules(nextRules)
-    saveCalibrationRules(nextRules)
-    rebuildResult(nextRules)
-  }, [rebuildResult])
-
-  const clearCalibration = useCallback(() => {
-    if (!calibrationRulesRef.current.length) return
-    calibrationRulesRef.current = []
-    setCalibrationRules([])
-    clearCalibrationRules()
-    rebuildResult([])
-  }, [rebuildResult])
 
   const effectiveDiffs = useMemo(() => {
     if (!result) return []
-    return sortFilledFirst(applyRoleOverrides(result.diffs, roleOverrides))
+    return applyRoleOverrides(result.diffs, roleOverrides)
   }, [result, roleOverrides])
 
   const reportedDiffs = useMemo(() => {
@@ -469,7 +407,7 @@ export function useFileCompare(): FileCompareModel {
     if (original.isFilled === nextValue) next.delete(id)
     else next.set(id, nextValue)
     setRoleOverrides(next)
-    const nextDiffs = sortFilledFirst(applyRoleOverrides(result.diffs, next))
+    const nextDiffs = applyRoleOverrides(result.diffs, next)
     const nextReported = suppressFixedSymbolDiffs && !revealSuppressed
       ? filterSuppressedDiffs(nextDiffs)
       : nextDiffs
@@ -552,9 +490,6 @@ export function useFileCompare(): FileCompareModel {
     selectedDiff,
     reportedDiffs,
     pageDiffCounts,
-    calibrationRules,
-    calibrationCount: calibrationRules.length,
-    compareToken,
     filledCount,
     fixedCount,
     exactCount,
@@ -583,7 +518,5 @@ export function useFileCompare(): FileCompareModel {
     setZoom,
     setPage,
     selectDiff,
-    applyCalibration,
-    clearCalibration,
   }
 }

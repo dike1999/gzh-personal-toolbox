@@ -77,25 +77,6 @@ export interface CheckboxField {
   checked: boolean
   label: string
   hasOcr: boolean
-  role: 'value' | 'fixed'
-}
-
-export interface FieldRegion {
-  box: Box
-  hitBox: Box
-  role: 'value' | 'fixed'
-  kind: 'field' | 'checkbox'
-}
-
-export interface CalibrationRegion {
-  page: number
-  x0: number
-  y0: number
-  x1: number
-  y1: number
-  role: 'value' | 'fixed'
-  pageWidth: number
-  pageHeight: number
 }
 
 export interface PageFields {
@@ -148,8 +129,6 @@ export interface CompareResult {
   pageSizesB: Array<{ width: number; height: number }>
   highlightsA: Box[][]
   highlightsB: Box[][]
-  fieldRegionsA: FieldRegion[][]
-  fieldRegionsB: FieldRegion[][]
   diffs: DiffItem[]
   pageDiffCounts: number[]
   ocrRegions: number

@@ -1,16 +1,12 @@
 import type {
   Box,
-  CalibrationRegion,
   CheckboxField,
   CompareResult,
   DiffItem,
   DocumentData,
   FieldModel,
-  FieldRegion,
-  PageData,
   PageFields,
 } from '../types'
-import { calibrationOverride } from './calibration.ts'
 import { boxOverlapsAny, checkboxDiffItem, compareCharText, labelDiffItem, missingFieldItem } from './diff.ts'
 import { buildPageFields } from './fields.ts'
 
@@ -65,10 +61,8 @@ function diceSimilarity(a: string, b: string): number {
   return total ? (2 * common) / total : 0
 }
 
-function valueBox(field: FieldModel): Box {
-  const start = Math.max(0, Math.min(field.chars.length, field.valueStart))
-  const sliced = field.chars.slice(start).filter((item) => !item.virtual)
-  const real = sliced.length ? sliced : field.chars.filter((item) => !item.virtual)
+function charsBox(field: FieldModel): Box {
+  const real = field.chars.filter((item) => !item.virtual)
   if (!real.length) return field.box
   return {
     x0: Math.min(...real.map((item) => item.box.x0)),
@@ -76,51 +70,6 @@ function valueBox(field: FieldModel): Box {
     x1: Math.max(...real.map((item) => item.box.x1)),
     y1: Math.max(...real.map((item) => item.box.y1)),
   }
-}
-
-function calibrateFields(page: PageData, pageFields: PageFields, rules: CalibrationRegion[]): PageFields {
-  if (!rules.length) return pageFields
-  return {
-    ...pageFields,
-    fields: pageFields.fields.map((field) => {
-      const override = calibrationOverride(field.page, field.box, page.width, page.height, rules)
-      return override && override !== field.role ? { ...field, role: override } : field
-    }),
-    checkboxes: pageFields.checkboxes.map((checkbox) => {
-      const override = calibrationOverride(checkbox.page, checkbox.box, page.width, page.height, rules)
-      return override && override !== checkbox.role ? { ...checkbox, role: override } : checkbox
-    }),
-  }
-}
-
-function fieldRegionsOf(pageFields: PageFields): FieldRegion[] {
-  return [
-    ...pageFields.fields.map((field) => ({
-      box: valueBox(field),
-      hitBox: field.box,
-      role: field.role,
-      kind: 'field' as const,
-    })),
-    ...pageFields.checkboxes.map((checkbox) => ({
-      box: checkbox.box,
-      hitBox: checkbox.box,
-      role: checkbox.role,
-      kind: 'checkbox' as const,
-    })),
-  ]
-}
-
-function pairedFilled(
-  pageA: PageData,
-  a: { box: Box; role: 'value' | 'fixed' },
-  pageB: PageData,
-  b: { box: Box; role: 'value' | 'fixed' },
-  rules: CalibrationRegion[],
-): boolean {
-  const aOverride = calibrationOverride(pageA.page, a.box, pageA.width, pageA.height, rules)
-  const bOverride = calibrationOverride(pageB.page, b.box, pageB.width, pageB.height, rules)
-  const override = aOverride ?? bOverride
-  return override ? override === 'value' : a.role === 'value' || b.role === 'value'
 }
 
 function matchFields(
@@ -226,20 +175,12 @@ function pairedLabel(a: string, b: string): string {
   return a || b
 }
 
-export function compareDocuments(
-  docA: DocumentData,
-  docB: DocumentData,
-  calibrationRules: CalibrationRegion[] = [],
-): CompareResult {
+export function compareDocuments(docA: DocumentData, docB: DocumentData): CompareResult {
   const pageCount = Math.max(docA.pages.length, docB.pages.length)
   const diffs: DiffItem[] = []
   const warnings: string[] = []
-  const pageFieldsA: PageFields[] = docA.pages.map((page) =>
-    calibrateFields(page, buildPageFields(page), calibrationRules),
-  )
-  const pageFieldsB: PageFields[] = docB.pages.map((page) =>
-    calibrateFields(page, buildPageFields(page), calibrationRules),
-  )
+  const pageFieldsA: PageFields[] = docA.pages.map((page) => buildPageFields(page))
+  const pageFieldsB: PageFields[] = docB.pages.map((page) => buildPageFields(page))
   let ocrRuns = 0
   for (const page of docA.pages) ocrRuns += page.runs.filter((run) => run.source === 'ocr').length
   for (const page of docB.pages) ocrRuns += page.runs.filter((run) => run.source === 'ocr').length
@@ -296,8 +237,8 @@ export function compareDocuments(
       const highlighted = boxOverlapsAny(a.box, highlightsA) || boxOverlapsAny(b.box, highlightsB)
       const hasOcr = a.hasOcr || b.hasOcr
       const bothOcr = a.hasOcr && b.hasOcr
-      const valueBoxA = valueBox(a)
-      const valueBoxB = valueBox(b)
+      const valueBoxA = charsBox(a)
+      const valueBoxB = charsBox(b)
       const orderY = Math.min(a.box.y0, b.box.y0)
       const orderX = Math.min(a.box.x0, b.box.x0)
       if (a.labelText && b.labelText && a.labelText !== b.labelText) {
@@ -320,7 +261,7 @@ export function compareDocuments(
         id: `p${pageNo}-value-${ai}-${bi}`,
         page: pageNo,
         location: pageLabel(pageNo, pairedLabel(a.label, b.label)),
-        isFilled: pairedFilled(pageA, a, pageB, b, calibrationRules),
+        isFilled: a.role === 'value' || b.role === 'value',
         highlighted,
         hasOcr,
         rectA: valueBoxA,
@@ -389,7 +330,7 @@ export function compareDocuments(
           id: `p${pageNo}-cb-${ai}-${bi}`,
           page: pageNo,
           location: pageLabel(pageNo, a.label || b.label),
-          isFilled: pairedFilled(pageA, a, pageB, b, calibrationRules),
+          isFilled: true,
           highlighted,
           hasOcr: a.hasOcr || b.hasOcr,
           orderY: Math.min(a.box.y0, b.box.y0),
@@ -405,7 +346,7 @@ export function compareDocuments(
           id: `p${pageNo}-cb-missing-a-${ai}`,
           page: pageNo,
           location: pageLabel(pageNo, a.label),
-          isFilled: a.role === 'value',
+          isFilled: true,
           highlighted: boxOverlapsAny(a.box, highlightsA),
           hasOcr: a.hasOcr,
           orderY: a.box.y0,
@@ -421,7 +362,7 @@ export function compareDocuments(
           id: `p${pageNo}-cb-extra-b-${bi}`,
           page: pageNo,
           location: pageLabel(pageNo, b.label),
-          isFilled: b.role === 'value',
+          isFilled: true,
           highlighted: boxOverlapsAny(b.box, highlightsB),
           hasOcr: b.hasOcr,
           orderY: b.box.y0,
@@ -453,8 +394,6 @@ export function compareDocuments(
     pageSizesB: docB.pages.map((page) => ({ width: page.width, height: page.height })),
     highlightsA: docA.pages.map((page) => page.highlights),
     highlightsB: docB.pages.map((page) => page.highlights),
-    fieldRegionsA: pageFieldsA.map(fieldRegionsOf),
-    fieldRegionsB: pageFieldsB.map(fieldRegionsOf),
     diffs,
     pageDiffCounts,
     ocrRegions: ocrRuns,

@@ -61,20 +61,18 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
         <div className="cmp-diff-tools">
           {model.fixedSymbolCount > 0 && (
             <div className="cmp-suppress-group">
-              <button
-                type="button"
+              <label
                 className={`cmp-suppress-toggle${model.suppressFixedSymbolDiffs ? ' is-active' : ''}`}
-                aria-pressed={model.suppressFixedSymbolDiffs}
                 title="开启后，表单固定内容中的空格/符号差异不列入差异清单，也不在页面标记"
-                onClick={() => model.setSuppressFixedSymbolDiffs(!model.suppressFixedSymbolDiffs)}
               >
-                <span className="cmp-suppress-dot" aria-hidden="true" />
-                <span>忽略固定空格/符号差异</span>
+                <input
+                  type="checkbox"
+                  checked={model.suppressFixedSymbolDiffs}
+                  onChange={(event) => model.setSuppressFixedSymbolDiffs(event.target.checked)}
+                />
+                <span>不报固定符号差异</span>
                 <em>{model.fixedSymbolCount}</em>
-                <span className="cmp-suppress-state">
-                  {model.suppressFixedSymbolDiffs ? '已开启' : '未开启'}
-                </span>
-              </button>
+              </label>
               <button
                 type="button"
                 className={`cmp-scope-toggle${model.suppressScope === 'session' ? ' is-session' : ''}`}
@@ -148,15 +146,18 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
             <thead>
               <tr>
                 <th className="cmp-col-index">#</th>
-                <th className="cmp-col-meta">字段与差异</th>
-                <th className="cmp-col-compare">内容对比</th>
+                <th className="cmp-col-loc">字段位置</th>
+                <th className="cmp-col-type">差异类型</th>
+                <th className="cmp-col-priority">优先级</th>
+                <th className="cmp-col-content">文件 A 内容</th>
+                <th className="cmp-col-content">文件 B 内容</th>
                 <th className="cmp-col-reason">疑似原因</th>
               </tr>
             </thead>
             <tbody>
               {visible.length === 0 ? (
                 <tr className="cmp-diff-empty-row">
-                  <td colSpan={4}>
+                  <td colSpan={7}>
                     {total === 0
                       ? model.suppressedCount > 0
                         ? `已按设置隐藏 ${model.suppressedCount} 项表单固定空格/符号差异`
@@ -186,64 +187,67 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                       }}
                     >
                       <td className="cmp-col-index">{orderOf(model, item)}</td>
-                      <td className="cmp-col-meta">
-                        <span className="cmp-loc-text" title={item.location}>{item.location}</span>
-                        <div className="cmp-meta-row">
-                          <span className={`cmp-type is-${TYPE_CLASS[item.type]}`}>{item.type}</span>
-                          <span className={`cmp-priority${item.isFilled ? ' is-filled' : ' is-fixed'}`}>
-                            {item.isFilled ? '填写内容' : '表单固定'}
-                          </span>
+                      <td className="cmp-col-loc">
+                        <span className="cmp-loc-text">{item.location}</span>
+                        {item.highlighted && <span className="cmp-badge is-highlight">标黄重点</span>}
+                      </td>
+                      <td className="cmp-col-type">
+                        <span className={`cmp-type is-${TYPE_CLASS[item.type]}`}>{item.type}</span>
+                      </td>
+                      <td className="cmp-col-priority">
+                        <span className={`cmp-priority${item.isFilled ? ' is-filled' : ' is-fixed'}`}>
+                          {item.isFilled ? '填写内容' : '表单固定'}
+                        </span>
+                        <button
+                          type="button"
+                          className={`cmp-role-btn${model.roleOverrides.has(item.id) ? ' is-overridden' : ''}`}
+                          title={item.isFilled ? '人工校正为表单固定' : '人工校正为填写内容'}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            model.toggleRole(item.id)
+                          }}
+                          onKeyDown={(event) => event.stopPropagation()}
+                        >
+                          {item.isFilled ? '改为固定' : '改为填写'}
+                        </button>
+                        {suppressed && <span className="cmp-badge is-suppressed">已隐藏</span>}
+                        {item.hasOcr && (
+                          <div className="cmp-ocr-actions">
+                            <span
+                              className="cmp-badge is-ocr"
+                              title="差异涉及图片文字 OCR 识别结果，可能为识别误差，建议对照原图确认"
+                            >
+                              含图片识别
+                            </span>
+                            <button
+                              type="button"
+                              className={`cmp-review-btn${reviewed ? ' is-done' : ''}`}
+                              aria-pressed={reviewed}
+                              aria-label={reviewed ? '恢复为待复核' : '标记为已核对'}
+                              title={reviewed ? '已核对，点击恢复为待复核' : '对照原图确认后标记为已核对'}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                model.toggleReviewed(item.id)
+                              }}
+                              onKeyDown={(event) => event.stopPropagation()}
+                            >
+                              {reviewed && <Check size={11} />}
+                              {reviewed ? '已核对' : '核对'}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="cmp-col-content">
+                        <div className="cmp-cell-text">
+                          <CompareDiffContent spans={item.aSpans} empty="（空）" />
                         </div>
-                        <div className="cmp-meta-row cmp-meta-actions">
-                          <button
-                            type="button"
-                            className={`cmp-role-btn${model.roleOverrides.has(item.id) ? ' is-overridden' : ''}`}
-                            title={item.isFilled ? '人工校正为表单固定' : '人工校正为填写内容'}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              model.toggleRole(item.id)
-                            }}
-                            onKeyDown={(event) => event.stopPropagation()}
-                          >
-                            {item.isFilled ? '改为固定' : '改为填写'}
-                          </button>
-                          {item.highlighted && (
-                            <span className="cmp-badge is-highlight" title="标黄重点">重点</span>
-                          )}
-                          {suppressed && <span className="cmp-badge is-suppressed">已隐藏</span>}
-                          {item.hasOcr && (
-                            <>
-                              <span
-                                className="cmp-badge is-ocr"
-                                title="差异涉及图片文字 OCR 识别结果，可能为识别误差，建议对照原图确认"
-                              >
-                                OCR
-                              </span>
-                              <button
-                                type="button"
-                                className={`cmp-review-btn${reviewed ? ' is-done' : ''}`}
-                                aria-pressed={reviewed}
-                                aria-label={reviewed ? '恢复为待复核' : '标记为已核对'}
-                                title={reviewed ? '已核对，点击恢复为待复核' : '对照原图确认后标记为已核对'}
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  model.toggleReviewed(item.id)
-                                }}
-                                onKeyDown={(event) => event.stopPropagation()}
-                              >
-                                {reviewed && <Check size={11} />}
-                                {reviewed ? '已核对' : '核对'}
-                              </button>
-                            </>
-                          )}
+                      </td>
+                      <td className="cmp-col-content">
+                        <div className="cmp-cell-text">
+                          <CompareDiffContent spans={item.bSpans} empty="（空）" />
                         </div>
                       </td>
-                      <td className="cmp-col-compare">
-                        <CompareDiffContent aSpans={item.aSpans} bSpans={item.bSpans} empty="（空）" />
-                      </td>
-                      <td className="cmp-col-reason" title={item.reason}>
-                        <span className="cmp-reason-text">{item.reason}</span>
-                      </td>
+                      <td className="cmp-col-reason">{item.reason}</td>
                     </tr>
                   )
                 })

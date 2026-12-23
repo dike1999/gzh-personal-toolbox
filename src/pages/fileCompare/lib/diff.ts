@@ -531,7 +531,7 @@ export function checkboxDiffItem(
     page: meta.page,
     location: meta.location,
     type: '勾选不符',
-    isFilled: meta.isFilled,
+    isFilled: true,
     highlighted: meta.highlighted,
     hasOcr: meta.hasOcr,
     aText: textA,

@@ -5,11 +5,19 @@ import './CompareToolbar.css'
 
 export default function CompareToolbar({ model }: { model: FileCompareModel }) {
   const result = model.result
+  const highlightsA = result ? result.highlightsA.flat().length : 0
+  const highlightsB = result ? result.highlightsB.flat().length : 0
   const hasFiles = Boolean(model.fileA || model.fileB)
   const progress = model.progress
   const determinate = Boolean(progress && progress.total > 1)
   const ratio = progress ? (determinate ? Math.min(1, progress.done / progress.total) : 1) : 0
   const reportedCount = model.reportedDiffs.length
+  const baseSubtitle = result && model.ocrCount > 0
+    ? `精确文本 ${model.exactCount} 项 · 图片识别 ${model.ocrCount} 项，待复核 ${model.pendingOcrCount} 项`
+    : '两份 PDF 逐字段核对，字符级定位差异'
+  const subtitle = result && model.suppressedCount > 0
+    ? `${baseSubtitle} · ${model.revealSuppressed ? '临时显示' : '已隐藏'} ${model.suppressedCount} 项`
+    : baseSubtitle
   const chipText = reportedCount
     ? model.ocrCount > 0
       ? `发现 ${reportedCount} 项 · 待复核 ${model.pendingOcrCount}`
@@ -32,32 +40,10 @@ export default function CompareToolbar({ model }: { model: FileCompareModel }) {
 
   return (
     <header className="cmp-toolbar">
-      <div className="cmp-toolbar-row">
-        <div className="cmp-toolbar-left">
-          <h1 className="cmp-title">文件比对</h1>
-          <div className="cmp-files">
-            <CompareFileCard
-              side="A"
-              doc={model.fileA}
-              disabled={model.running}
-              onPick={() => void model.pickFile('A')}
-            />
-            <button
-              className="cmp-swap"
-              title="交换文件 A / B"
-              aria-label="交换文件 A 和 B"
-              onClick={() => void model.swap()}
-              disabled={model.running || (!model.fileA && !model.fileB)}
-            >
-              <ArrowLeftRight size={13} />
-            </button>
-            <CompareFileCard
-              side="B"
-              doc={model.fileB}
-              disabled={model.running}
-              onPick={() => void model.pickFile('B')}
-            />
-          </div>
+      <div className="cmp-toolbar-head">
+        <div className="cmp-title">
+          <h1>文件比对</h1>
+          <span className="cmp-subtitle">{subtitle}</span>
         </div>
         <div className="cmp-toolbar-actions">
           {result && (
@@ -69,22 +55,52 @@ export default function CompareToolbar({ model }: { model: FileCompareModel }) {
             </span>
           )}
           <button className="cmp-btn cmp-btn-primary" onClick={model.pickPair} disabled={model.running}>
-            <Files size={14} />
+            <Files size={15} />
             选择两份文件
           </button>
           {result && (
             <button className="cmp-btn" onClick={model.rerun} disabled={model.running}>
-              <RefreshCw size={13} />
+              <RefreshCw size={14} />
               重新比对
             </button>
           )}
           {hasFiles && (
             <button className="cmp-btn" onClick={model.reset} disabled={model.running}>
-              <Trash2 size={13} />
+              <Trash2 size={14} />
               清空
             </button>
           )}
         </div>
+      </div>
+
+      <div className="cmp-files">
+        <CompareFileCard
+          side="A"
+          title="文件 A"
+          hint="基准 / 人员 1 填写"
+          doc={model.fileA}
+          disabled={model.running}
+          highlightCount={highlightsA}
+          onPick={() => void model.pickFile('A')}
+        />
+        <button
+          className="cmp-swap"
+          title="交换文件 A / B"
+          aria-label="交换文件 A 和 B"
+          onClick={() => void model.swap()}
+          disabled={model.running || (!model.fileA && !model.fileB)}
+        >
+          <ArrowLeftRight size={16} />
+        </button>
+        <CompareFileCard
+          side="B"
+          title="文件 B"
+          hint="待核对 / 人员 2 誊写"
+          doc={model.fileB}
+          disabled={model.running}
+          highlightCount={highlightsB}
+          onPick={() => void model.pickFile('B')}
+        />
       </div>
 
       {model.running && progress && (
