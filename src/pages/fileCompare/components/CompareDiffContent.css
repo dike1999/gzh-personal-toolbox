@@ -18,24 +18,31 @@
 
 mark.cmp-span.is-replace {
   padding: 0 1px;
-  background: rgba(250, 204, 21, 0.42);
-  color: inherit;
+  background: rgba(245, 158, 11, 0.42);
+  color: #78350f;
+  font-weight: 600;
 }
 
 del.cmp-span.is-removed {
-  background: rgba(220, 38, 38, 0.1);
-  color: #dc2626;
+  background: rgba(220, 38, 38, 0.2);
+  color: #b91c1c;
+  font-weight: 600;
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
 }
 
 ins.cmp-span.is-added {
-  background: rgba(22, 163, 74, 0.1);
+  background: rgba(22, 163, 74, 0.2);
   color: #15803d;
+  font-weight: 600;
   text-decoration: underline;
   text-decoration-color: #16a34a;
   text-decoration-thickness: 2px;
   text-underline-offset: 2px;
+}
+
+:root[data-theme='dark'] mark.cmp-span.is-replace {
+  color: #fde68a;
 }
 
 :root[data-theme='dark'] del.cmp-span.is-removed {
@@ -48,9 +55,9 @@ ins.cmp-span.is-added {
 
 .cmp-span.is-space {
   padding: 0 1px;
-  border-bottom: 1.5px dotted #2563eb;
-  background: rgba(37, 99, 235, 0.1);
+  background: rgba(37, 99, 235, 0.24);
   color: #1d4ed8;
+  font-weight: 600;
 }
 
 :root[data-theme='dark'] .cmp-span.is-space {

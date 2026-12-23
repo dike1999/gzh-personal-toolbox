@@ -4,11 +4,11 @@
 }
 
 .cmp-diff-row.is-filled {
-  background: color-mix(in oklab, var(--color-accent) 4.5%, transparent);
+  background: color-mix(in oklab, var(--color-accent) 8%, transparent);
 }
 
 .cmp-diff-row.is-fixed {
-  background: color-mix(in oklab, #64748b 5.5%, transparent);
+  background: color-mix(in oklab, #64748b 9%, transparent);
 }
 
 .cmp-diff-row.is-filled td:first-child {

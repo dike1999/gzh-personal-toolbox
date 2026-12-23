@@ -103,8 +103,27 @@
   text-align: center;
 }
 
+.cmp-pane-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.cmp-pane-missing {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  background: var(--color-paper-3);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
 .cmp-sheet {
   position: relative;
+  flex: none;
   width: 100%;
   margin: 0 auto;
   border-radius: 3px;
@@ -139,6 +158,62 @@
   pointer-events: none;
 }
 
+.cmp-band {
+  position: absolute;
+  z-index: 1;
+  border-radius: 2px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.cmp-band.is-removed {
+  background: rgba(220, 38, 38, 0.1);
+}
+
+.cmp-band.is-added {
+  background: rgba(22, 163, 74, 0.1);
+}
+
+.cmp-band.is-replace {
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.cmp-band.is-space {
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.cmp-band.is-checkbox {
+  background: rgba(234, 88, 12, 0.12);
+}
+
+.cmp-band.is-fixed {
+  opacity: 0.82;
+}
+
+.cmp-band.is-active.is-removed {
+  background: rgba(220, 38, 38, 0.17);
+}
+
+.cmp-band.is-active.is-added {
+  background: rgba(22, 163, 74, 0.17);
+}
+
+.cmp-band.is-active.is-replace {
+  background: rgba(245, 158, 11, 0.24);
+}
+
+.cmp-band.is-active.is-space {
+  background: rgba(37, 99, 235, 0.17);
+}
+
+.cmp-band.is-active.is-checkbox {
+  background: rgba(234, 88, 12, 0.2);
+}
+
+.cmp-band.is-fixed.is-active {
+  opacity: 1;
+}
+
 .cmp-mark {
   position: absolute;
   z-index: 2;
@@ -148,105 +223,57 @@
 }
 
 .cmp-mark.is-fixed {
-  opacity: 0.68;
+  opacity: 0.82;
 }
 
 .cmp-mark.is-removed {
-  background: rgba(220, 38, 38, 0.18);
-  border-bottom: 2px solid #dc2626;
-}
-
-.cmp-mark.is-removed::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1.5px;
-  background: #dc2626;
-  transform: translateY(-50%);
+  background: rgba(220, 38, 38, 0.34);
 }
 
 .cmp-mark.is-added {
-  background: rgba(22, 163, 74, 0.16);
-  border-bottom: 2px solid #16a34a;
+  background: rgba(22, 163, 74, 0.32);
 }
 
 .cmp-mark.is-replace {
-  background: rgba(250, 204, 21, 0.42);
-  box-shadow: inset 0 -1px 0 rgba(180, 83, 9, 0.85);
+  background: rgba(245, 158, 11, 0.55);
 }
 
 .cmp-mark.is-space {
   min-width: 4px;
   min-height: 7px;
-  background: rgba(37, 99, 235, 0.14);
-  outline: 1.5px dashed #2563eb;
-  outline-offset: 0;
+  background: rgba(37, 99, 235, 0.42);
 }
 
 .cmp-mark.is-checkbox {
-  background: rgba(234, 88, 12, 0.12);
-  outline: 2px solid #ea580c;
+  background: rgba(234, 88, 12, 0.42);
   border-radius: 3px;
 }
 
 .cmp-mark.is-active {
   z-index: 3;
-  box-shadow: 0 0 0 2px color-mix(in oklab, #ffffff 80%, transparent), 0 0 10px rgba(15, 20, 30, 0.18);
+  opacity: 1;
 }
 
 .cmp-mark.is-active.is-replace {
-  background: rgba(250, 204, 21, 0.62);
-}
-
-.cmp-mark.is-active.is-space {
-  outline-width: 2px;
-  outline-style: solid;
+  background: rgba(245, 158, 11, 0.72);
 }
 
 .cmp-mark.is-active.is-removed {
-  background: rgba(220, 38, 38, 0.28);
+  background: rgba(220, 38, 38, 0.48);
 }
 
 .cmp-mark.is-active.is-added {
-  background: rgba(22, 163, 74, 0.25);
+  background: rgba(22, 163, 74, 0.46);
+}
+
+.cmp-mark.is-active.is-space {
+  background: rgba(37, 99, 235, 0.58);
+}
+
+.cmp-mark.is-active.is-checkbox {
+  background: rgba(234, 88, 12, 0.56);
 }
 
 .cmp-mark.is-fixed.is-active {
   opacity: 1;
-}
-
-.cmp-field-focus {
-  --cmp-focus-color: var(--color-accent);
-  position: absolute;
-  z-index: 4;
-  border: 2px dashed var(--cmp-focus-color);
-  border-radius: 4px;
-  background: color-mix(in oklab, var(--cmp-focus-color) 8%, transparent);
-  pointer-events: none;
-  animation: cmp-focus-pulse 900ms var(--ease-out) 1;
-}
-
-.cmp-field-focus.is-fixed {
-  --cmp-focus-color: #64748b;
-}
-
-:root[data-theme='dark'] .cmp-field-focus.is-fixed {
-  --cmp-focus-color: #cbd5e1;
-}
-
-@keyframes cmp-focus-pulse {
-  0% {
-    opacity: 0.3;
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--cmp-focus-color) 45%, transparent);
-  }
-  45% {
-    opacity: 1;
-    box-shadow: 0 0 0 6px color-mix(in oklab, var(--cmp-focus-color) 18%, transparent);
-  }
-  100% {
-    opacity: 1;
-    box-shadow: 0 0 0 0 transparent;
-  }
 }
