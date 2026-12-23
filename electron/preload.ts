@@ -16,7 +16,7 @@ const ciphertextApi: CiphertextApi = {
   pickFolder: () => ipcRenderer.invoke('ciphertext:pick-folder'),
   listPdfs: (folderPath) => ipcRenderer.invoke('ciphertext:list-pdfs', folderPath),
   readFile: (filePath) => ipcRenderer.invoke('ciphertext:read-file', filePath),
-  readOcrAsset: (name) => ipcRenderer.invoke('ciphertext:read-ocr-asset', name),
+  readOcrAsset: (name) => ipcRenderer.invoke('pdf:read-ocr-asset', name),
   assemble: (sourcePath, pages, outputSuffix) =>
     ipcRenderer.invoke('ciphertext:assemble', sourcePath, pages, outputSuffix),
   showInFolder: (targetPath) => ipcRenderer.invoke('ciphertext:show-in-folder', targetPath),
@@ -53,6 +53,7 @@ const pdfApi: PdfApi = {
     return () => ipcRenderer.removeListener('watermark:progress', listener)
   },
   readPdf: (targetPath: string) => ipcRenderer.invoke('pdf:read', targetPath),
+  readOcrAsset: (name) => ipcRenderer.invoke('pdf:read-ocr-asset', name),
   preview: (targetPath) => ipcRenderer.invoke('pdf:preview', targetPath),
   print: (targetPath) => ipcRenderer.invoke('pdf:print', targetPath),
   showInFolder: (targetPath) => ipcRenderer.invoke('app:show-in-folder', targetPath),

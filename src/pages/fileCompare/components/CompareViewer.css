@@ -1,0 +1,238 @@
+.cmp-viewer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-paper);
+}
+
+.cmp-viewer-state {
+  margin: auto;
+  max-width: 430px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px;
+  text-align: center;
+}
+
+.cmp-empty-icon {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border: var(--rule-hair) dashed var(--color-rule-2);
+  border-radius: 14px;
+  background: var(--color-paper-2);
+  color: var(--color-accent);
+}
+
+.cmp-viewer-state strong {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.cmp-viewer-state p {
+  max-width: 46ch;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--color-muted);
+}
+
+.cmp-empty-action {
+  margin-top: 4px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-part);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cmp-empty-action:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.cmp-viewer-error {
+  font-size: 12px;
+  color: var(--color-bad);
+}
+
+.cmp-spin {
+  color: var(--color-accent);
+  animation: cmp-spin 1s linear infinite;
+}
+
+@keyframes cmp-spin {
+  to { transform: rotate(360deg); }
+}
+
+.cmp-viewer-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 7px var(--space-lg);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper-2);
+}
+
+.cmp-pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--color-ink-2);
+  white-space: nowrap;
+}
+
+.cmp-pager button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 5px;
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  cursor: pointer;
+}
+
+.cmp-pager button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.cmp-pager button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cmp-page-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 1px;
+}
+
+.cmp-page-chip {
+  position: relative;
+  flex: none;
+  min-width: 26px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 6px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 5px;
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-family: var(--font-outlier);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.cmp-page-chip em {
+  font-style: normal;
+  font-size: 9px;
+  color: #b45309;
+}
+
+.cmp-page-chip:hover {
+  border-color: var(--color-accent);
+}
+
+.cmp-page-chip.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.cmp-page-chip.is-active em {
+  color: #fff7d6;
+}
+
+.cmp-layout-switch {
+  margin-left: auto;
+}
+
+.cmp-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cmp-zoom button {
+  height: 24px;
+  min-width: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: 5px;
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.cmp-zoom button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.cmp-zoom button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cmp-zoom .cmp-zoom-value {
+  min-width: 42px;
+  font-family: var(--font-outlier);
+}
+
+.cmp-layout-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.cmp-consistent {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 12px;
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+  font-size: 12px;
+}
+
+.cmp-panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 10px;
+  padding: 10px var(--space-lg) 12px;
+}
+
+.cmp-panes.is-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.cmp-panes.is-stacked {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}

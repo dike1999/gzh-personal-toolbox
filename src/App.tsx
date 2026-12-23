@@ -16,6 +16,7 @@ import SpArchivePage from './pages/spArchive/SpArchivePage'
 import EmailDraftPage from './pages/emailDraft/EmailDraftPage'
 import AppConfigPage from './pages/appConfig/AppConfigPage'
 import CiphertextPage from './pages/ciphertext/CiphertextPage'
+import FileComparePage from './pages/fileCompare/FileComparePage'
 import { useAppConfig } from './pages/appConfig/useAppConfig'
 import CommandPalette from './components/CommandPalette'
 
@@ -124,6 +125,7 @@ function App() {
     'auto-rename': <AutoRenamePage />,
     'auto-watermark': <AutoWatermarkPage />,
     ciphertext: <CiphertextPage />,
+    'file-compare': <FileComparePage />,
     'virtual-print': <VirtualPrintPage vm={virtualPrint} />,
   }
   function selectTool(id: ToolId) {

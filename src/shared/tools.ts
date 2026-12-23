@@ -7,6 +7,7 @@ export type ToolId =
   | 'ciphertext'
   | 'auto-rename'
   | 'auto-watermark'
+  | 'file-compare'
 
 export interface ToolDefinition {
   id: ToolId
@@ -22,6 +23,7 @@ export const TOOLS: ToolDefinition[] = [
   { id: 'ciphertext', name: '密文' },
   { id: 'auto-rename', name: '自动识别并重命名' },
   { id: 'auto-watermark', name: '自动打水印' },
+  { id: 'file-compare', name: '文件比对' },
 ]
 
 export type ThemeName = 'light' | 'dark' | 'system'

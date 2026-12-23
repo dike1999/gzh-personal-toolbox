@@ -23,6 +23,7 @@
 | 密文 | 可用 | 检验报告标准要求整列与检验结果数字遮盖，支持扫描页 OCR |
 | 自动识别并重命名 | 部分可用 | 规则重命名可用，智能识别尚未接入 |
 | 自动打水印 | 已接入 | 预览并批量添加 PDF 水印 |
+| 文件比对 | 可用 | 两份 PDF 逐字段核对、字符级差异定位与本地 OCR |
 
 ## 虚拟打印工具
 
@@ -154,6 +155,10 @@ src/
       components/         模板栏、规则编辑、预览表、智能识别占位
     autoWatermark/        自动打水印
       components/         单页 PDF 预览、参数表单、参数滑杆
+    fileCompare/          文件比对
+      components/         文件选择、双页对照、差异清单
+      lib/                PDF 元素提取、字段对齐、字符级 diff
+  lib/ocr.ts              共享本地 OCR（RapidOCR worker）
   App.css / tokens.css    全局设计 token、外壳与通用状态
   shared/                 工具注册表与进程间类型
 scripts/

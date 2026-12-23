@@ -2,7 +2,7 @@ import TaskCenter from './TaskCenter'
 import { taskLabels, useTasks } from '../hooks/useToolTask'
 import { useState } from 'react'
 import {
-  Archive, FilePenLine, GripVertical, Layers, LockKeyhole, Mail, Monitor, Moon,
+  Archive, FileDiff, FilePenLine, GripVertical, Layers, LockKeyhole, Mail, Monitor, Moon,
   PanelLeftClose, PanelLeftOpen, PencilLine, Printer, Search, Settings2, Stamp, Sun,
 } from 'lucide-react'
 import './ToolRail.css'
@@ -18,6 +18,7 @@ const TOOL_ICONS = {
   ciphertext: LockKeyhole,
   'auto-rename': PencilLine,
   'auto-watermark': Stamp,
+  'file-compare': FileDiff,
 }
 
 const THEME_ICONS = { light: Sun, dark: Moon, system: Monitor }
@@ -31,6 +32,7 @@ const AVAILABLE_TOOLS: ToolId[] = [
   'auto-rename',
   'auto-watermark',
   'ciphertext',
+  'file-compare',
 ]
 
 interface ToolRailProps {

@@ -52,12 +52,18 @@
       "renderer": "src/pages/autoWatermark",
       "api": "pdfApi",
       "handler": "electron/main.ts"
+    },
+    "file-compare": {
+      "renderer": "src/pages/fileCompare",
+      "api": "pdfApi",
+      "handler": "electron/main.ts"
     }
   },
   "checks": {
     "typecheck": "npx tsc --noEmit",
     "lint": "npm run lint",
     "build": "npm run build:app",
+    "compare": "npm run test:compare",
     "pdf": "node scripts/verify-processor.mjs"
   }
 }

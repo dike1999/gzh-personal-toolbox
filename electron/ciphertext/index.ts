@@ -73,19 +73,6 @@ export function registerCiphertextIpc(): void {
     if (typeof filePath !== 'string' || !await allowedFile(filePath)) throw new Error('文件路径不合法')
     return readCipherPdf(filePath)
   })
-  handle('ciphertext:read-ocr-asset', async (_event, name: unknown) => {
-    const files = {
-      det: 'ch_PP-OCRv4_det_infer.onnx',
-      rec: 'ch_PP-OCRv4_rec_infer.onnx',
-      dict: 'ppocr_keys_v1.txt',
-    } as const
-    if (name !== 'det' && name !== 'rec' && name !== 'dict') {
-      throw new Error('OCR 资源名称不合法')
-    }
-    const publicDir = process.env.VITE_PUBLIC ?? ''
-    const bytes = await fs.readFile(path.join(publicDir, 'ocr', files[name]))
-    return new Uint8Array(bytes)
-  })
   handle(
     'ciphertext:assemble',
     async (_event, sourcePath: unknown, pages: unknown, outputSuffix: unknown) => {

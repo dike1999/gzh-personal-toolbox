@@ -1,0 +1,42 @@
+import type { DiffItem } from '../types'
+
+export type DiffFilter = 'all' | 'filled' | 'fixed' | 'exact' | 'pending'
+
+export function isFixedSymbolDiff(diff: DiffItem): boolean {
+  return !diff.isFilled && diff.type === '空格符号不符'
+}
+
+export function filterSuppressedDiffs(diffs: DiffItem[]): DiffItem[] {
+  return diffs.filter((diff) => !isFixedSymbolDiff(diff))
+}
+
+export function filterDiffs(
+  filter: DiffFilter,
+  diffs: DiffItem[],
+  reviewedIds: ReadonlySet<string>,
+): DiffItem[] {
+  if (filter === 'all') return diffs
+  if (filter === 'exact') return diffs.filter((diff) => !diff.hasOcr)
+  if (filter === 'pending') return diffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id))
+  return diffs.filter((diff) => (filter === 'filled' ? diff.isFilled : !diff.isFilled))
+}
+
+export function applyRoleOverrides(
+  diffs: DiffItem[],
+  overrides: ReadonlyMap<string, boolean>,
+): DiffItem[] {
+  if (!overrides.size) return diffs
+  return diffs.map((diff) => {
+    const override = overrides.get(diff.id)
+    if (override === undefined || override === diff.isFilled) return diff
+    return { ...diff, isFilled: override }
+  })
+}
+
+export function countDiffsByPage(diffs: DiffItem[], pageCount: number): number[] {
+  const counts = new Array(Math.max(0, pageCount)).fill(0)
+  for (const diff of diffs) {
+    if (diff.page >= 1 && diff.page <= counts.length) counts[diff.page - 1] += 1
+  }
+  return counts
+}
