@@ -80,6 +80,25 @@ try {
   assert.equal(await page.locator('.cmp-diff-row.is-filled').count(), 5)
   assert.equal(await page.locator('.cmp-diff-row.is-fixed').count(), 1)
   assert.equal(await page.locator('.cmp-suppress-toggle').count(), 1)
+  assert.deepEqual(
+    await page.locator('.cmp-diff-table thead th').allInnerTexts(),
+    ['#', '字段与差异', '内容对比', '疑似原因'],
+  )
+  const diffScrollHeight = await page.locator('.cmp-diff-scroll').evaluate(
+    (el) => el.getBoundingClientRect().height,
+  )
+  assert.ok(Math.abs(diffScrollHeight - 204) <= 1)
+  assert.equal(await page.locator('.cmp-diff-row').first().locator('.cmp-ab-line').count(), 2)
+  assert.deepEqual(
+    await page.locator('.cmp-diff-row').first().locator('.cmp-ab-tag').allInnerTexts(),
+    ['A', 'B'],
+  )
+  const firstLineXs = await page.locator('.cmp-diff-row').first().locator('.cmp-ab-line .cmp-cell-text').evaluateAll(
+    (cells) => cells.map((cell) => cell.getBoundingClientRect().x),
+  )
+  assert.equal(firstLineXs.length, 2)
+  assert.ok(Math.abs(firstLineXs[0] - firstLineXs[1]) <= 0.5)
+  assert.ok((await page.locator('.cmp-diff-row .cmp-col-reason').first().getAttribute('title')).length > 0)
 
   const rowByText = (text) => page.locator('.cmp-diff-row').filter({ hasText: text })
   assert.equal(await rowByText('Product Name').locator('.cmp-span.is-replace').count() > 0, true)
@@ -87,6 +106,15 @@ try {
   assert.equal(await rowByText('Missing Field').locator('.cmp-span.is-removed').count() > 0, true)
   assert.equal(await rowByText('Extra Field').locator('.cmp-span.is-added').count() > 0, true)
   assert.equal(await page.locator('.cmp-mark.is-checkbox').count(), 2)
+  assert.equal(
+    await page.locator('.cmp-mark').evaluateAll((marks) =>
+      marks.some((mark) => {
+        const style = getComputedStyle(mark)
+        return parseFloat(style.borderBottomWidth) > 0 || style.boxShadow !== 'none'
+      }),
+    ),
+    false,
+  )
   assert.match(await rowByText('Option A').innerText(), /勾选不符/)
   assert.match(await rowByText('Fixed Rule').innerText(), /空格符号不符/)
 
@@ -110,6 +138,11 @@ try {
   await rowByText('Remark').locator('.cmp-role-btn').click()
   await page.waitForTimeout(200)
   assert.equal(await page.locator('.cmp-diff-row.is-fixed').count(), 2)
+  assert.deepEqual(
+    await rows.evaluateAll((elements) => elements.map((el) => el.classList.contains('is-filled'))),
+    [true, true, true, true, false, false],
+  )
+  assert.match(await rows.nth(4).innerText(), /Remark/)
   assert.match(await rowByText('Remark').innerText(), /表单固定/)
   assert.match(await rowByText('Remark').locator('.cmp-role-btn').innerText(), /改为填写/)
   assert.equal(await page.locator('.cmp-suppress-toggle em').innerText(), '2')
@@ -133,7 +166,13 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('toolbox.compareSuppressFixedSymbol')), null)
   await page.locator('.cmp-scope-toggle').click()
   assert.match(await page.locator('.cmp-scope-toggle').innerText(), /仅本次/)
-  await page.locator('.cmp-suppress-toggle input').check()
+  const suppressToggle = page.locator('.cmp-suppress-toggle')
+  assert.match(await suppressToggle.innerText(), /忽略固定空格\/符号差异/)
+  assert.match(await suppressToggle.innerText(), /未开启/)
+  assert.equal(await suppressToggle.getAttribute('aria-pressed'), 'false')
+  await suppressToggle.click()
+  assert.equal(await suppressToggle.getAttribute('aria-pressed'), 'true')
+  assert.match(await suppressToggle.innerText(), /已开启/)
   assert.equal(await rows.count(), 4)
   assert.equal(await page.locator('.cmp-diff-row.is-fixed').count(), 0)
   assert.equal(await page.locator('.cmp-result-chip').innerText(), '发现 4 项差异')
@@ -155,7 +194,9 @@ try {
   assert.equal(await page.locator('.cmp-diff-row.is-active').count(), 0)
   assert.equal(await page.locator('.cmp-field-focus').count(), 0)
   await page.locator('.cmp-diff-filter button').filter({ hasText: '全部' }).click()
-  await page.locator('.cmp-suppress-toggle input').uncheck()
+  await suppressToggle.click()
+  assert.equal(await suppressToggle.getAttribute('aria-pressed'), 'false')
+  assert.match(await suppressToggle.innerText(), /未开启/)
   assert.equal(await rows.count(), 6)
   assert.equal(await page.locator('.cmp-diff-row.is-fixed').count(), 2)
   assert.equal(await page.locator('.cmp-result-chip').innerText(), '发现 6 项差异')
@@ -171,16 +212,22 @@ try {
   await rowByText('Remark').locator('.cmp-role-btn').click()
   assert.equal(await page.locator('.cmp-diff-row.is-fixed').count(), 1)
   assert.equal(await page.locator('.cmp-diff-row.is-filled').count(), 5)
+  assert.deepEqual(
+    await rows.evaluateAll((elements) => elements.map((el) => el.classList.contains('is-filled'))),
+    [true, true, true, true, true, false],
+  )
 
   await page.getByRole('button', { name: '上下对照' }).click()
   assert.equal(await page.locator('.cmp-panes.is-stacked').count(), 1)
   await page.getByRole('button', { name: '左右分栏' }).click()
   assert.equal(await page.locator('.cmp-panes.is-split').count(), 1)
 
-  const namesBefore = await page.locator('.cmp-file-name').allInnerTexts()
+  const namesBefore = await page.locator('.cmp-file-card').evaluateAll(
+    (cards) => cards.map((card) => card.getAttribute('title')),
+  )
   await page.locator('.cmp-swap').click()
   await page.waitForFunction(
-    (expected) => document.querySelector('.cmp-file-card.is-a .cmp-file-name')?.textContent === expected,
+    (expected) => document.querySelector('.cmp-file-card.is-a')?.getAttribute('title') === expected,
     namesBefore[1],
   )
   await page.locator('.cmp-diff-panel').waitFor()

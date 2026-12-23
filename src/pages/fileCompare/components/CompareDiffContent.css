@@ -1,11 +1,69 @@
+.cmp-ab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cmp-ab-line {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 5px;
+  align-items: start;
+}
+
+.cmp-ab-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 3px;
+  font-family: var(--font-outlier);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.cmp-ab-tag.is-a {
+  background: color-mix(in oklab, #64748b 14%, var(--color-paper-3));
+  color: #475569;
+}
+
+.cmp-ab-tag.is-b {
+  background: color-mix(in oklab, var(--color-accent) 14%, var(--color-paper-3));
+  color: var(--color-accent);
+}
+
+:root[data-theme='dark'] .cmp-ab-tag.is-a {
+  color: #cbd5e1;
+}
+
 .cmp-cell-text {
-  max-height: 96px;
+  min-width: 0;
+  max-height: 54px;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 11.5px;
-  line-height: 1.65;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--color-ink);
+}
+
+.cmp-pair-align {
+  display: inline-grid;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.cmp-pair-layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.cmp-pair-ghost {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .cmp-empty-value {
@@ -14,6 +72,10 @@
 
 .cmp-span {
   border-radius: 2px;
+}
+
+.cmp-span.is-placeholder {
+  visibility: hidden;
 }
 
 mark.cmp-span.is-replace {

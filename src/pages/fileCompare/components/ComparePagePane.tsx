@@ -1,13 +1,15 @@
 import { AnnotationMode, GlobalWorkerOptions, getDocument } from 'pdfjs-dist'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent, RefObject, UIEvent } from 'react'
 import type { Box, OverlayMark } from '../types'
 import './ComparePagePane.css'
 
 GlobalWorkerOptions.workerSrc = pdfWorker
 
-const RENDER_SCALE = 2.2
+const MAX_RENDER_SCALE = 4
+const FALLBACK_SIZE = { width: 595, height: 842 }
 
 interface PageSize {
   width: number
@@ -19,9 +21,33 @@ interface ComparePagePaneProps {
   label: string
   fileName: string
   bytes: Uint8Array | null
-  pageNumber: number
   pageCount: number
+  totalPages: number
+  pageSizes: PageSize[]
+  highlights: Box[][]
+  marks: OverlayMark[][]
+  activeMarks: OverlayMark[]
+  activePage: number | null
+  selectedRect?: Box
+  selectedFilled?: boolean
+  selectedId: string | null
+  focusToken: number
+  zoom: number
+  scrollRef?: RefObject<HTMLDivElement>
+  onScroll?: (event: UIEvent<HTMLDivElement>) => void
+  scrollToSelected?: boolean
+  filledBoxes?: Box[][]
+  calibrating?: boolean
+  selection?: { page: number; box: Box } | null
+  onSelectRegion?: (page: number, box: Box) => void
+  onClearSelection?: () => void
+}
+
+interface PageSheetProps {
+  doc: PDFDocumentProxy | null
+  pageNumber: number
   pageSize: PageSize
+  zoom: number
   highlights: Box[]
   marks: OverlayMark[]
   activeMarks: OverlayMark[]
@@ -29,7 +55,12 @@ interface ComparePagePaneProps {
   selectedFilled?: boolean
   selectedId: string | null
   focusToken: number
-  zoom: number
+  rootRef: RefObject<HTMLDivElement>
+  filledBoxes: Box[]
+  calibrating: boolean
+  selectionBox?: Box
+  onSelectRegion?: (box: Box) => void
+  onClearSelection?: () => void
 }
 
 function percentStyle(box: Box, pageSize: PageSize): React.CSSProperties {
@@ -43,14 +74,16 @@ function percentStyle(box: Box, pageSize: PageSize): React.CSSProperties {
   }
 }
 
-export default function ComparePagePane({
-  side,
-  label,
-  fileName,
-  bytes,
+function markClass(mark: OverlayMark): string {
+  const priority = mark.isFilled === true ? ' is-filled' : mark.isFilled === false ? ' is-fixed' : ''
+  return `cmp-mark is-${mark.kind}${priority}`
+}
+
+function PageSheet({
+  doc,
   pageNumber,
-  pageCount,
   pageSize,
+  zoom,
   highlights,
   marks,
   activeMarks,
@@ -58,20 +91,254 @@ export default function ComparePagePane({
   selectedFilled,
   selectedId,
   focusToken,
+  rootRef,
+  filledBoxes,
+  calibrating,
+  selectionBox,
+  onSelectRegion,
+  onClearSelection,
+}: PageSheetProps) {
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const renderedRef = useRef(false)
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number } | null>(null)
+  const [visible, setVisible] = useState(false)
+  const [sheetWidth, setSheetWidth] = useState(0)
+  const [ready, setReady] = useState(false)
+  const [dragBox, setDragBox] = useState<Box | null>(null)
+
+  useEffect(() => {
+    const sheet = sheetRef.current
+    if (!sheet) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setVisible(true)
+      },
+      { root: rootRef.current, rootMargin: '800px 0px' },
+    )
+    observer.observe(sheet)
+    return () => observer.disconnect()
+  }, [rootRef])
+
+  useEffect(() => {
+    const sheet = sheetRef.current
+    if (!sheet) return
+    const update = () => setSheetWidth(sheet.clientWidth)
+    update()
+    const observer = new ResizeObserver(() => {
+      window.requestAnimationFrame(update)
+    })
+    observer.observe(sheet)
+    return () => observer.disconnect()
+  }, [])
+
+  const scale = useMemo(() => {
+    if (sheetWidth <= 0) return 0
+    const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
+    return Math.min(MAX_RENDER_SCALE, Math.max(1, (sheetWidth * dpr) / Math.max(1, pageSize.width)))
+  }, [pageSize.width, sheetWidth])
+
+  useEffect(() => {
+    renderedRef.current = false
+    setReady(false)
+  }, [doc])
+
+  useEffect(() => {
+    if (calibrating) return
+    dragRef.current = null
+    setDragBox(null)
+  }, [calibrating])
+
+  const pointerPoint = (event: ReactPointerEvent<HTMLDivElement>): { x: number; y: number } | null => {
+    const rect = sheetRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null
+    const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left))
+    const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+    return {
+      x: (x / rect.width) * pageSize.width,
+      y: (y / rect.height) * pageSize.height,
+    }
+  }
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!calibrating || event.button !== 0) return
+    const point = pointerPoint(event)
+    if (!point) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragRef.current = { pointerId: event.pointerId, startX: point.x, startY: point.y }
+    setDragBox({ x0: point.x, y0: point.y, x1: point.x, y1: point.y })
+  }
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!calibrating || !drag || drag.pointerId !== event.pointerId) return
+    const point = pointerPoint(event)
+    if (!point) return
+    setDragBox({
+      x0: Math.min(drag.startX, point.x),
+      y0: Math.min(drag.startY, point.y),
+      x1: Math.max(drag.startX, point.x),
+      y1: Math.max(drag.startY, point.y),
+    })
+  }
+
+  const finishDrag = (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (cancelled) {
+      setDragBox(null)
+      return
+    }
+    const point = pointerPoint(event) ?? { x: drag.startX, y: drag.startY }
+    const box = {
+      x0: Math.min(drag.startX, point.x),
+      y0: Math.min(drag.startY, point.y),
+      x1: Math.max(drag.startX, point.x),
+      y1: Math.max(drag.startY, point.y),
+    }
+    setDragBox(null)
+    if (box.x1 - box.x0 < 4 || box.y1 - box.y0 < 4) {
+      onClearSelection?.()
+      return
+    }
+    onSelectRegion?.(box)
+  }
+
+  useEffect(() => {
+    if (!doc || !visible || scale <= 0) return
+    let cancelled = false
+    let pageProxy: PDFPageProxy | null = null
+    let renderTask: ReturnType<PDFPageProxy['render']> | undefined
+    const timer = window.setTimeout(() => {
+      void doc
+        .getPage(pageNumber)
+        .then((page) => {
+          pageProxy = page
+          if (cancelled) return
+          const viewport = page.getViewport({ scale })
+          const buffer = document.createElement('canvas')
+          buffer.width = Math.ceil(viewport.width)
+          buffer.height = Math.ceil(viewport.height)
+          const context = buffer.getContext('2d')
+          if (!context) return
+          context.fillStyle = '#ffffff'
+          context.fillRect(0, 0, buffer.width, buffer.height)
+          renderTask = page.render({
+            canvasContext: context,
+            viewport,
+            annotationMode: AnnotationMode.DISABLE,
+          })
+          return renderTask.promise
+            .then(() => {
+              if (cancelled) return
+              const canvas = canvasRef.current
+              if (!canvas) return
+              canvas.width = buffer.width
+              canvas.height = buffer.height
+              const target = canvas.getContext('2d')
+              if (target) {
+                target.imageSmoothingEnabled = true
+                target.imageSmoothingQuality = 'high'
+                target.drawImage(buffer, 0, 0)
+              }
+              buffer.width = 0
+              buffer.height = 0
+              renderedRef.current = true
+              setReady(true)
+            })
+            .catch(() => {
+              if (!cancelled) setReady(false)
+            })
+        })
+        .catch(() => {
+          if (!cancelled) setReady(false)
+        })
+    }, renderedRef.current ? 90 : 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      renderTask?.cancel()
+      pageProxy?.cleanup()
+    }
+  }, [doc, pageNumber, scale, visible])
+
+  return (
+    <div
+      className={`cmp-sheet${ready ? ' is-ready' : ' is-loading'}${calibrating ? ' is-calibrating' : ''}`}
+      data-page={pageNumber}
+      ref={sheetRef}
+      style={{ width: `${zoom}%`, aspectRatio: `${pageSize.width} / ${pageSize.height}` }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(event) => finishDrag(event, false)}
+      onPointerCancel={(event) => finishDrag(event, true)}
+    >
+      <canvas ref={canvasRef} className="cmp-canvas" />
+      {calibrating && filledBoxes.map((box, index) => (
+        <span key={`fill-${index}`} className="cmp-filled-region" style={percentStyle(box, pageSize)} />
+      ))}
+      {highlights.map((box, index) => (
+        <span key={`hl-${index}`} className="cmp-src-hl" style={percentStyle(box, pageSize)} />
+      ))}
+      {marks.map((mark, index) => (
+        <span key={`mk-${index}`} className={markClass(mark)} style={percentStyle(mark.box, pageSize)} />
+      ))}
+      {activeMarks.map((mark, index) => (
+        <span key={`am-${index}`} className={`${markClass(mark)} is-active`} style={percentStyle(mark.box, pageSize)} />
+      ))}
+      {selectedRect && (
+        <span
+          key={`focus-${selectedId ?? ''}-${focusToken}`}
+          className={`cmp-field-focus${selectedFilled === true ? ' is-filled' : selectedFilled === false ? ' is-fixed' : ''}`}
+          style={percentStyle(selectedRect, pageSize)}
+        />
+      )}
+      {selectionBox && <span className="cmp-selection-box" style={percentStyle(selectionBox, pageSize)} />}
+      {dragBox && <span className="cmp-selection-box is-dragging" style={percentStyle(dragBox, pageSize)} />}
+    </div>
+  )
+}
+
+export default function ComparePagePane({
+  side,
+  label,
+  fileName,
+  bytes,
+  pageCount,
+  totalPages,
+  pageSizes,
+  highlights,
+  marks,
+  activeMarks,
+  activePage,
+  selectedRect,
+  selectedFilled,
+  selectedId,
+  focusToken,
   zoom,
+  scrollRef,
+  onScroll,
+  scrollToSelected = true,
+  filledBoxes = [],
+  calibrating = false,
+  selection = null,
+  onSelectRegion,
+  onClearSelection,
 }: ComparePagePaneProps) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
-  const [readyPage, setReadyPage] = useState(0)
   const [loadError, setLoadError] = useState(false)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const scrollerRef = useRef<HTMLDivElement>(null)
-  const pageRef = useRef<HTMLDivElement>(null)
-  const missingPage = pageNumber > pageCount
+  const internalRef = useRef<HTMLDivElement>(null)
+  const scrollerRef = scrollRef ?? internalRef
 
   useEffect(() => {
     setDoc(null)
     setLoadError(false)
-    setReadyPage(0)
     if (!bytes) return
     let cancelled = false
     const task = getDocument({ data: bytes.slice(), isEvalSupported: false })
@@ -89,133 +356,114 @@ export default function ComparePagePane({
   }, [bytes])
 
   useEffect(() => {
-    if (!doc) return
-    setReadyPage(0)
-    if (missingPage) return
-    let cancelled = false
-    let pageProxy: PDFPageProxy | null = null
-    let renderTask: ReturnType<PDFPageProxy['render']> | undefined
-    void doc
-      .getPage(pageNumber)
-      .then((page) => {
-        pageProxy = page
-        if (cancelled) return
-        const viewport = page.getViewport({ scale: RENDER_SCALE })
-        const buffer = document.createElement('canvas')
-        buffer.width = Math.ceil(viewport.width)
-        buffer.height = Math.ceil(viewport.height)
-        const context = buffer.getContext('2d')
-        if (!context) return
-        context.fillStyle = '#ffffff'
-        context.fillRect(0, 0, buffer.width, buffer.height)
-        renderTask = page.render({
-          canvasContext: context,
-          viewport,
-          annotationMode: AnnotationMode.DISABLE,
-        })
-        return renderTask.promise
-          .then(() => {
-            if (cancelled) return
-            const canvas = canvasRef.current
-            if (!canvas) return
-            canvas.width = buffer.width
-            canvas.height = buffer.height
-            canvas.getContext('2d')?.drawImage(buffer, 0, 0)
-            buffer.width = 0
-            buffer.height = 0
-            setReadyPage(pageNumber)
-          })
-          .catch(() => {
-            if (!cancelled) setReadyPage(0)
-          })
-      })
-      .catch(() => {
-        if (!cancelled) setReadyPage(0)
-      })
-    return () => {
-      cancelled = true
-      renderTask?.cancel()
-      pageProxy?.cleanup()
-    }
-  }, [doc, missingPage, pageNumber])
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    scroller.scrollTop = 0
+    scroller.scrollLeft = 0
+  }, [bytes, scrollerRef])
+
+  const selectedX0 = selectedRect?.x0
+  const selectedY0 = selectedRect?.y0
+  const selectedX1 = selectedRect?.x1
+  const selectedY1 = selectedRect?.y1
 
   useEffect(() => {
-    if (scrollerRef.current) {
-      scrollerRef.current.scrollTop = 0
-      scrollerRef.current.scrollLeft = 0
+    if (
+      !scrollToSelected ||
+      selectedX0 === undefined ||
+      selectedY0 === undefined ||
+      selectedX1 === undefined ||
+      selectedY1 === undefined ||
+      activePage === null
+    ) {
+      return
     }
-  }, [pageNumber, bytes])
-
-  useEffect(() => {
-    if (!selectedRect) return
     const frame = window.requestAnimationFrame(() => {
       const scroller = scrollerRef.current
-      const page = pageRef.current
-      if (!scroller || !page) return
-      const target = (selectedRect.y0 / Math.max(1, pageSize.height)) * page.clientHeight
-      const targetLeft = (selectedRect.x0 / Math.max(1, pageSize.width)) * page.clientWidth
+      const sheet = scroller?.querySelector<HTMLElement>(`.cmp-sheet[data-page="${activePage}"]`)
+      if (!scroller || !sheet) return
+      const size = pageSizes[activePage - 1] ?? FALLBACK_SIZE
+      const scrollerRect = scroller.getBoundingClientRect()
+      const sheetRect = sheet.getBoundingClientRect()
+      const top =
+        scroller.scrollTop +
+        (sheetRect.top - scrollerRect.top) +
+        (selectedY0 / Math.max(1, size.height)) * sheetRect.height
+      const left =
+        scroller.scrollLeft +
+        (sheetRect.left - scrollerRect.left) +
+        (selectedX0 / Math.max(1, size.width)) * sheetRect.width
       scroller.scrollTo({
-        top: Math.max(0, target - scroller.clientHeight * 0.32),
-        left: Math.max(0, targetLeft - scroller.clientWidth * 0.32),
+        top: Math.max(0, top - scroller.clientHeight * 0.32),
+        left: Math.max(0, left - scroller.clientWidth * 0.32),
         behavior: 'smooth',
       })
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [focusToken, pageNumber, pageSize.height, pageSize.width, selectedId, selectedRect])
+  }, [
+    activePage,
+    focusToken,
+    pageSizes,
+    scrollToSelected,
+    scrollerRef,
+    selectedId,
+    selectedX0,
+    selectedX1,
+    selectedY0,
+    selectedY1,
+  ])
 
   return (
     <section className={`cmp-pane is-${side.toLowerCase()}`} aria-label={`${label} 页面预览`}>
       <header className="cmp-pane-head">
         <span className="cmp-pane-badge">{side}</span>
-        <span className="cmp-pane-label">{label}</span>
         <span className="cmp-pane-name" title={fileName}>{fileName}</span>
         {selectedFilled !== undefined && (
           <span className={`cmp-pane-priority${selectedFilled ? ' is-filled' : ' is-fixed'}`}>
             {selectedFilled ? '填写内容' : '表单固定'}
           </span>
         )}
-        <span className="cmp-pane-page">
-          {missingPage ? `共 ${pageCount} 页` : `第 ${pageNumber} / ${Math.max(pageCount, 1)} 页`}
-        </span>
+        <span className="cmp-pane-page">共 {Math.max(pageCount, 0)} 页</span>
       </header>
-      <div className="cmp-pane-scroll" ref={scrollerRef}>
+      <div className="cmp-pane-scroll" ref={scrollerRef} onScroll={onScroll}>
         {!bytes ? (
           <div className="cmp-pane-empty">尚未选择文件</div>
         ) : loadError ? (
           <div className="cmp-pane-empty">PDF 页面无法读取</div>
-        ) : missingPage ? (
-          <div className="cmp-pane-empty">该文件没有第 {pageNumber} 页</div>
         ) : (
-          <div
-            className={`cmp-sheet${readyPage === pageNumber ? ' is-ready' : ' is-loading'}`}
-            ref={pageRef}
-            style={{ width: `${zoom}%`, aspectRatio: `${pageSize.width} / ${pageSize.height}` }}
-          >
-            <canvas ref={canvasRef} className="cmp-canvas" />
-            {highlights.map((box, index) => (
-              <span key={`hl-${index}`} className="cmp-src-hl" style={percentStyle(box, pageSize)} />
-            ))}
-            {marks.map((mark, index) => (
-              <span
-                key={`mk-${index}`}
-                className={`cmp-mark is-${mark.kind}${mark.isFilled === true ? ' is-filled' : mark.isFilled === false ? ' is-fixed' : ''}`}
-                style={percentStyle(mark.box, pageSize)}
-              />
-            ))}
-            {activeMarks.map((mark, index) => (
-              <span
-                key={`am-${index}`}
-                className={`cmp-mark is-${mark.kind}${mark.isFilled === true ? ' is-filled' : mark.isFilled === false ? ' is-fixed' : ''} is-active`}
-                style={percentStyle(mark.box, pageSize)}
-              />
-            ))}
-            {selectedRect && (
-              <span
-                key={`focus-${selectedId ?? ''}-${focusToken}`}
-                className={`cmp-field-focus${selectedFilled === true ? ' is-filled' : selectedFilled === false ? ' is-fixed' : ''}`}
-                style={percentStyle(selectedRect, pageSize)}
-              />
-            )}
+          <div className="cmp-pane-pages">
+            {Array.from({ length: Math.max(totalPages, 0) }, (_, index) => {
+              const pageNumber = index + 1
+              if (pageNumber > pageCount) {
+                return (
+                  <div key={`missing-${pageNumber}`} className="cmp-pane-empty">
+                    该文件没有第 {pageNumber} 页
+                  </div>
+                )
+              }
+              return (
+                <PageSheet
+                  key={pageNumber}
+                  doc={doc}
+                  pageNumber={pageNumber}
+                  pageSize={pageSizes[index] ?? FALLBACK_SIZE}
+                  zoom={zoom}
+                  highlights={highlights[index] ?? []}
+                  marks={marks[index] ?? []}
+                  activeMarks={activePage === pageNumber ? activeMarks : []}
+                  selectedRect={activePage === pageNumber ? selectedRect : undefined}
+                  selectedFilled={selectedFilled}
+                  selectedId={selectedId}
+                  focusToken={focusToken}
+                  rootRef={scrollerRef}
+                  filledBoxes={filledBoxes[index] ?? []}
+                  calibrating={calibrating}
+                  selectionBox={selection && selection.page === pageNumber ? selection.box : undefined}
+                  onSelectRegion={onSelectRegion ? (box) => onSelectRegion(pageNumber, box) : undefined}
+                  onClearSelection={onClearSelection}
+                />
+              )
+            })}
           </div>
         )}
       </div>
