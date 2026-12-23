@@ -2,10 +2,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  width: 100%;
-  padding-top: 2px;
-  font-size: 10.5px;
+  gap: 3px 8px;
+  font-size: 10px;
   color: var(--color-muted);
 }
 
@@ -25,38 +23,24 @@
 }
 
 .cmp-swatch.is-removed {
-  background: rgba(220, 38, 38, 0.2);
-  border-bottom: 2px solid #dc2626;
-  position: relative;
-}
-
-.cmp-swatch.is-removed::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1px;
-  background: #dc2626;
+  background: rgba(239, 68, 68, 0.22);
 }
 
 .cmp-swatch.is-added {
-  background: rgba(22, 163, 74, 0.16);
-  border-bottom: 2px solid #16a34a;
+  background: rgba(34, 197, 94, 0.2);
 }
 
 .cmp-swatch.is-replace {
-  background: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.4);
 }
 
 .cmp-swatch.is-space {
-  outline: 1.5px dashed #2563eb;
-  background: rgba(37, 99, 235, 0.1);
+  background: rgba(37, 99, 235, 0.18);
 }
 
 .cmp-swatch.is-checkbox {
-  outline: 2px solid #ea580c;
-  background: rgba(234, 88, 12, 0.12);
+  outline: 1.5px solid rgba(234, 88, 12, 0.88);
+  background: rgba(234, 88, 12, 0.14);
 }
 
 .cmp-swatch.is-source {

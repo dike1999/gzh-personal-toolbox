@@ -679,6 +679,7 @@ export function buildPageFields(page: PageData): PageFields {
       checked: checkbox.checked,
       label,
       hasOcr: sameRow.some((run) => run.source === 'ocr') || hasOcrInRange(allRuns, checkbox.box),
+      role: 'value',
     }
   })
 

@@ -38,12 +38,6 @@
   color: #ffffff;
 }
 
-.cmp-pane-label {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--color-ink-2);
-}
-
 .cmp-pane-name {
   flex: 1;
   min-width: 0;
@@ -89,8 +83,16 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
   padding: 10px;
   background: var(--color-canvas);
+}
+
+.cmp-pane-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
 }
 
 .cmp-pane-empty {
@@ -105,6 +107,7 @@
 
 .cmp-sheet {
   position: relative;
+  flex: none;
   width: 100%;
   margin: 0 auto;
   border-radius: 3px;
@@ -125,10 +128,38 @@
   font-size: 12px;
 }
 
+.cmp-sheet.is-calibrating {
+  cursor: crosshair;
+  user-select: none;
+}
+
 .cmp-canvas {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.cmp-filled-region {
+  position: absolute;
+  z-index: 1;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--color-accent) 13%, transparent);
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.cmp-selection-box {
+  position: absolute;
+  z-index: 5;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklab, #ffffff 75%, transparent);
+  pointer-events: none;
+}
+
+.cmp-selection-box.is-dragging {
+  background: color-mix(in oklab, var(--color-accent) 8%, transparent);
 }
 
 .cmp-src-hl {
@@ -142,75 +173,59 @@
 .cmp-mark {
   position: absolute;
   z-index: 2;
-  border-radius: 1px;
+  border-radius: 2px;
   pointer-events: none;
   box-sizing: border-box;
+  mix-blend-mode: multiply;
 }
 
 .cmp-mark.is-fixed {
-  opacity: 0.68;
+  opacity: 0.74;
 }
 
 .cmp-mark.is-removed {
-  background: rgba(220, 38, 38, 0.18);
-  border-bottom: 2px solid #dc2626;
-}
-
-.cmp-mark.is-removed::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1.5px;
-  background: #dc2626;
-  transform: translateY(-50%);
+  background: rgba(239, 68, 68, 0.22);
 }
 
 .cmp-mark.is-added {
-  background: rgba(22, 163, 74, 0.16);
-  border-bottom: 2px solid #16a34a;
+  background: rgba(34, 197, 94, 0.2);
 }
 
 .cmp-mark.is-replace {
-  background: rgba(250, 204, 21, 0.42);
-  box-shadow: inset 0 -1px 0 rgba(180, 83, 9, 0.85);
+  background: rgba(250, 204, 21, 0.36);
 }
 
 .cmp-mark.is-space {
-  min-width: 4px;
-  min-height: 7px;
-  background: rgba(37, 99, 235, 0.14);
-  outline: 1.5px dashed #2563eb;
-  outline-offset: 0;
+  min-width: 3px;
+  min-height: 6px;
+  background: rgba(37, 99, 235, 0.18);
 }
 
 .cmp-mark.is-checkbox {
-  background: rgba(234, 88, 12, 0.12);
-  outline: 2px solid #ea580c;
+  background: rgba(234, 88, 12, 0.14);
+  outline: 1.5px solid rgba(234, 88, 12, 0.88);
   border-radius: 3px;
 }
 
 .cmp-mark.is-active {
   z-index: 3;
-  box-shadow: 0 0 0 2px color-mix(in oklab, #ffffff 80%, transparent), 0 0 10px rgba(15, 20, 30, 0.18);
+  filter: saturate(1.22);
 }
 
 .cmp-mark.is-active.is-replace {
-  background: rgba(250, 204, 21, 0.62);
+  background: rgba(250, 204, 21, 0.5);
 }
 
 .cmp-mark.is-active.is-space {
-  outline-width: 2px;
-  outline-style: solid;
+  background: rgba(37, 99, 235, 0.28);
 }
 
 .cmp-mark.is-active.is-removed {
-  background: rgba(220, 38, 38, 0.28);
+  background: rgba(239, 68, 68, 0.32);
 }
 
 .cmp-mark.is-active.is-added {
-  background: rgba(22, 163, 74, 0.25);
+  background: rgba(34, 197, 94, 0.3);
 }
 
 .cmp-mark.is-fixed.is-active {
@@ -221,11 +236,12 @@
   --cmp-focus-color: var(--color-accent);
   position: absolute;
   z-index: 4;
-  border: 2px dashed var(--cmp-focus-color);
-  border-radius: 4px;
-  background: color-mix(in oklab, var(--cmp-focus-color) 8%, transparent);
+  border: 0;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--cmp-focus-color) 9%, transparent);
   pointer-events: none;
-  animation: cmp-focus-pulse 900ms var(--ease-out) 1;
+  mix-blend-mode: multiply;
+  animation: cmp-focus-pulse 600ms var(--ease-out) 1;
 }
 
 .cmp-field-focus.is-fixed {
@@ -238,15 +254,9 @@
 
 @keyframes cmp-focus-pulse {
   0% {
-    opacity: 0.3;
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--cmp-focus-color) 45%, transparent);
-  }
-  45% {
-    opacity: 1;
-    box-shadow: 0 0 0 6px color-mix(in oklab, var(--cmp-focus-color) 18%, transparent);
+    opacity: 0.35;
   }
   100% {
     opacity: 1;
-    box-shadow: 0 0 0 0 transparent;
   }
 }

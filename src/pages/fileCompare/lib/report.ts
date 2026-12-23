@@ -33,6 +33,10 @@ export function applyRoleOverrides(
   })
 }
 
+export function sortFilledFirst(diffs: DiffItem[]): DiffItem[] {
+  return [...diffs].sort((a, b) => Number(b.isFilled) - Number(a.isFilled))
+}
+
 export function countDiffsByPage(diffs: DiffItem[], pageCount: number): number[] {
   const counts = new Array(Math.max(0, pageCount)).fill(0)
   for (const diff of diffs) {

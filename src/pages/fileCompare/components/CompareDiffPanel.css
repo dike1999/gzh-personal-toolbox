@@ -119,21 +119,31 @@
 .cmp-suppress-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 25px;
-  padding: 0 8px;
-  border: var(--rule-hair) solid var(--color-rule);
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: var(--rule-hair) solid color-mix(in oklab, var(--color-accent) 38%, var(--color-rule));
   border-radius: var(--radius-part);
   background: var(--color-paper);
-  color: var(--color-muted);
+  color: var(--color-ink-2);
   font-size: 11px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.cmp-suppress-toggle input {
-  margin: 0;
-  accent-color: var(--color-accent);
+.cmp-suppress-dot {
+  width: 7px;
+  height: 7px;
+  border: 1px solid color-mix(in oklab, var(--color-accent) 55%, var(--color-rule));
+  border-radius: 50%;
+  background: transparent;
+}
+
+.cmp-suppress-toggle.is-active .cmp-suppress-dot {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-accent) 18%, transparent);
 }
 
 .cmp-suppress-toggle em {
@@ -143,9 +153,24 @@
   color: var(--color-accent);
 }
 
+.cmp-suppress-state {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--color-paper-3);
+  color: var(--color-muted);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.cmp-suppress-toggle.is-active .cmp-suppress-state {
+  background: color-mix(in oklab, var(--color-accent) 14%, var(--color-paper));
+  color: var(--color-accent);
+}
+
 .cmp-suppress-toggle:hover {
   border-color: var(--color-accent);
-  color: var(--color-ink-2);
+  color: var(--color-accent);
 }
 
 .cmp-suppress-toggle.is-active {
@@ -212,15 +237,16 @@
 }
 
 .cmp-diff-scroll {
-  max-height: min(31vh, 310px);
+  height: 204px;
   overflow: auto;
 }
 
 .cmp-diff-table {
   width: 100%;
-  min-width: 860px;
+  min-width: 640px;
+  table-layout: fixed;
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--color-ink-2);
 }
 
@@ -228,18 +254,18 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 6px 8px;
+  padding: 4px 6px;
   background: var(--color-paper-3);
   border-bottom: var(--rule-hair) solid var(--color-rule);
   color: var(--color-muted);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
 }
 
 .cmp-diff-table tbody td {
-  padding: 7px 8px;
+  padding: 4px 6px;
   border-bottom: var(--rule-hair) solid var(--color-rule);
   vertical-align: top;
 }
