@@ -1,0 +1,84 @@
+.cmp-file-card {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+}
+
+.cmp-file-card.is-a {
+  border-left: 3px solid var(--color-accent);
+}
+
+.cmp-file-card.is-b {
+  border-left: 3px solid var(--color-ok);
+}
+
+.cmp-file-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmp-file-tag {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-family: var(--font-outlier);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cmp-file-card.is-b .cmp-file-tag {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+.cmp-file-title {
+  font-size: 12px;
+  color: var(--color-ink-2);
+  white-space: nowrap;
+}
+
+.cmp-file-hint {
+  display: none;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+
+@media (min-width: 1240px) {
+  .cmp-file-hint {
+    display: inline;
+  }
+}
+
+.cmp-file-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cmp-file-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-outlier);
+  font-size: 11.5px;
+  color: var(--color-ink);
+}
+
+.cmp-file-meta,
+.cmp-file-placeholder {
+  font-size: 10.5px;
+  color: var(--color-muted);
+}

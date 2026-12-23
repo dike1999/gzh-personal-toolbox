@@ -1,3 +1,7 @@
+import { usePdfHistory, usePdfJob, useSelection } from '../../hooks/usePdfJob'
+import { useFileDrop, mergeFiles } from '../../hooks/useFileQueue'
+import { usePreference } from '../../hooks/usePreference'
+import { sanitizeSuffix } from '../../shared/pdfOutput'
 import { useEffect, useState } from 'react'
 import type {
   PdfBatchProgress,
@@ -19,6 +23,7 @@ export interface VirtualPrintModel {
   folderPath: string
   outputMode: PdfOutputMode
   suffix: string
+  outputSuffix: string
   outputDir: string
   openAfterSave: boolean
   pageCount: number | null
@@ -48,7 +53,14 @@ export interface VirtualPrintModel {
   handlePickFiles: () => Promise<void>
   handlePickFolder: () => Promise<void>
   handlePickOutputDir: () => Promise<void>
-  handleRemoveFile: (path: string) => void
+  resetOutputDir: () => void
+  removeFiles: (paths: string[]) => void
+  job: ReturnType<typeof usePdfJob>
+  targetCount: number
+  resume: () => Promise<void>
+  cancel: () => void
+  retry: () => void
+  clearHistory: () => void
   handleClear: () => void
   handleStart: () => Promise<void>
   handleSplitterPointerDown: (event: React.PointerEvent<HTMLDivElement>) => void
@@ -63,20 +75,21 @@ export function useVirtualPrint(): VirtualPrintModel {
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [folderPath, setFolderPath] = useState('')
   const [outputMode, setOutputMode] = useState<PdfOutputMode>('suffix')
-  const [suffix, setSuffix] = useState('-已处理')
+  const [suffix, setSuffix] = usePreference('virtualPrint.suffix', '-已处理')
+  const outputSuffix = sanitizeSuffix(suffix)
   const [outputDir, setOutputDir] = useState('')
-  const [openAfterSave, setOpenAfterSave] = useState(false)
+  const [openAfterSave, setOpenAfterSave] = usePreference('virtualPrint.openAfter', false)
   const [pageCount, setPageCount] = useState<number | null>(null)
   const [hasSignature, setHasSignature] = useState(false)
   const [running, setRunning] = useState(false)
   const [batch, setBatch] = useState<PdfBatchResult | null>(null)
   const [progress, setProgress] = useState<PdfBatchProgress | null>(null)
   const [reportOpen, setReportOpen] = useState(true)
-  const [history, setHistory] = useState<RunRecord[]>([])
+  const [history, setHistory] = usePdfHistory<RunRecord>('print')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [settingsWidth, setSettingsWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('toolbox.settingsWidth'))
-    return Number.isFinite(saved) && saved >= 320 ? saved : 440
+    return Number.isFinite(saved) && saved >= 310 ? saved : 360
   })
   const [draggingSplit, setDraggingSplit] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -95,26 +108,14 @@ export function useVirtualPrint(): VirtualPrintModel {
   }, [])
 
   function clampSettingsWidth(next: number): number {
-    const body = document.querySelector('.workspace-body')
-    const max = body ? Math.max(340, body.getBoundingClientRect().width - 280) : 680
-    return Math.round(Math.min(Math.max(next, 340), max))
+    const body = document.querySelector('.vp-workspace .workspace-body')
+    const width = body?.getBoundingClientRect().width
+    const max = width ? Math.max(310, Math.floor(width * 0.56)) : 680
+    return Math.round(Math.min(Math.max(next, 310), max))
   }
 
   useEffect(() => {
-    function handleResize() {
-      if (window.innerWidth <= 860) return
-      if (!document.querySelector('.workspace-body')) return
-      setSettingsWidth((prev) => clampSettingsWidth(prev))
-    }
-    handleResize()
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [])
-
-  useEffect(() => {
-    setBatch(null)
     setFailure(null)
-    setNotice('')
     setPageCount(null)
     setHasSignature(false)
 
@@ -144,14 +145,13 @@ export function useVirtualPrint(): VirtualPrintModel {
     if (!body) return
     const rect = body.getBoundingClientRect()
     const startX = event.clientX
-    const startWidth = settingsWidth
+    const startWidth = rect.right - splitter.getBoundingClientRect().left - 6
     splitter.setPointerCapture(event.pointerId)
     setDraggingSplit(true)
 
     function handleMove(moveEvent: PointerEvent) {
       const delta = startX - moveEvent.clientX
-      const max = Math.max(340, rect.width - 280)
-      setSettingsWidth(Math.round(Math.min(Math.max(startWidth + delta, 340), max)))
+      setSettingsWidth(clampSettingsWidth(startWidth + delta))
     }
 
     function finish() {
@@ -180,19 +180,19 @@ export function useVirtualPrint(): VirtualPrintModel {
   async function handlePickFiles() {
     const picked = await window.pdfApi.pickFiles()
     if (picked.length === 0) return
+    setNotice('')
     setInputMode('files')
     setFolderPath('')
-    setFiles(picked)
-    setSelectedPath(picked[0]?.path ?? null)
+    append(picked)
   }
 
   async function handlePickFolder() {
     const picked = await window.pdfApi.pickFolder()
     if (picked.canceled) return
+    setNotice('')
     setInputMode('folder')
     setFolderPath(picked.folderPath)
-    setFiles(picked.files)
-    setSelectedPath(picked.files[0]?.path ?? null)
+    append(picked.files)
     if (picked.files.length === 0) {
       setNotice('该文件夹及其子文件夹中没有找到 PDF 文件。')
     }
@@ -204,14 +204,21 @@ export function useVirtualPrint(): VirtualPrintModel {
     setOutputDir(picked)
   }
 
-  function handleRemoveFile(filePath: string) {
-    setFiles((prev) => {
-      const next = prev.filter((file) => file.path !== filePath)
-      if (filePath === selectedPath) {
-        setSelectedPath(next[0]?.path ?? null)
-      }
-      return next
-    })
+  function append(incoming: PdfFileInfo[]) {
+    if (running || !incoming.length) return
+    setFiles(prev => mergeFiles(prev, incoming))
+    setSelectedPath(prev => prev ?? incoming[0].path)
+    setNotice('')
+    setReportOpen(false)
+  }
+  useFileDrop('virtual-print', running, append)
+
+  function removeFiles(paths: string[]) {
+    const removed = new Set(paths)
+    const next = files.filter(file => !removed.has(file.path))
+    if (!next.length) return handleClear()
+    setFiles(next)
+    if (selectedPath && removed.has(selectedPath)) setSelectedPath(next[0].path)
   }
 
   function handleClear() {
@@ -224,21 +231,32 @@ export function useVirtualPrint(): VirtualPrintModel {
     setNotice('')
   }
 
-  async function handleStart() {
-    if (files.length === 0 || running) return
-    if (outputMode === 'suffix' && !suffix.trim()) {
+  function retry() {
+    const failed = new Set(batch?.items.filter(i => !i.ok && !i.cancelled).map(i => i.inputPath))
+    const targets = files.filter(file => failed.has(file.path))
+    if (targets.length) void run(targets)
+    else setNotice('失败项已不在当前队列中')
+  }
+  const job = usePdfJob('print', running, progress, batch, retry)
+
+  const targets = useSelection(files, job)
+  async function run(targets: PdfFileInfo[], resume = false) {
+    if (running || (!resume && !targets.length)) return
+    if (!resume && outputMode === 'suffix' && !outputSuffix) {
       setFailure({ code: 'invalid', message: '请填写后缀，例如 -已处理' })
       return
     }
 
+    const recovery = job.recovery
     setRunning(true)
-    setProgress({ done: 0, total: files.length, currentName: '' })
+    setProgress({ done: 0, total: targets.length, currentName: '', phase: 'inspect' })
     setBatch(null)
     setFailure(null)
     setNotice('')
     try {
-      const response = await window.pdfApi.runBatch(
-        files.map((file) => file.path),
+      if (!await job.slot.enter()) return
+      const response = resume ? await window.pdfApi.resume('print') : await window.pdfApi.runBatch(
+        targets.map((file) => file.path),
         { outputMode, suffix, outputDir },
       )
       if (response.ok) {
@@ -250,13 +268,13 @@ export function useVirtualPrint(): VirtualPrintModel {
             id: `${Date.now()}`,
             at: Date.now(),
             batch: response.result,
-            outputMode,
-            suffix,
-            outputDir,
+            outputMode: resume && recovery ? recovery.outputMode : outputMode,
+            suffix: resume && recovery ? recovery.suffix : outputSuffix,
+            outputDir: resume && recovery ? recovery.outputDir : outputDir,
           },
-          ...prev,
+          ...prev.slice(0, 19),
         ])
-        if (openAfterSave && response.result.items.length === 1) {
+        if (!resume && openAfterSave && files.length === 1 && response.result.items.length === 1) {
           const outputPath = response.result.items[0].outputPath
           if (outputPath) await window.pdfApi.openPath(outputPath)
         }
@@ -266,6 +284,7 @@ export function useVirtualPrint(): VirtualPrintModel {
     } catch (error) {
       setFailure({ code: 'unknown', message: (error as Error).message })
     } finally {
+      job.slot.finish()
       setRunning(false)
       setProgress(null)
     }
@@ -274,7 +293,7 @@ export function useVirtualPrint(): VirtualPrintModel {
   const outputHint =
     outputMode === 'overwrite'
       ? '处理结果直接覆盖原文件，源文件不可恢复，请提前备份。'
-      : `原文件保持不变，新文件命名为「原名${suffix.trim() || '-xxx'}.pdf」${
+      : `原文件保持不变，新文件命名为「原名${outputSuffix || '-xxx'}.pdf」${
           outputDir ? `，输出到 ${outputDir}` : '，输出到各自原目录'
         }。`
 
@@ -284,6 +303,7 @@ export function useVirtualPrint(): VirtualPrintModel {
     folderPath,
     outputMode,
     suffix,
+    outputSuffix,
     outputDir,
     openAfterSave,
     pageCount,
@@ -317,12 +337,17 @@ export function useVirtualPrint(): VirtualPrintModel {
     handlePickFiles,
     handlePickFolder,
     handlePickOutputDir,
-    handleRemoveFile,
+    resetOutputDir: () => setOutputDir(''),
+    removeFiles,
+    job, cancel: job.cancel, targetCount: targets.length,
+    resume: () => run([], true),
+    retry,
+    clearHistory: () => setHistory([]),
     handleClear,
-    handleStart,
+    handleStart: () => run(targets),
     handleSplitterPointerDown,
     handleSplitterKeyDown,
-    resetSplit: () => setSettingsWidth(clampSettingsWidth(440)),
+    resetSplit: () => setSettingsWidth(clampSettingsWidth(360)),
     stopDraggingSplit: () => setDraggingSplit(false),
   }
 }

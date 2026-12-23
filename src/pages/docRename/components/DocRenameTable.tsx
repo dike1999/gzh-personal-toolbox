@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { DocRenameResult } from '../../../shared/types'
 import EmptyState from '../../../components/EmptyState'
 import './DocRenameTable.css'
@@ -6,15 +7,22 @@ interface TableProps {
   rows: DocRenameResult[]
   running: boolean
   current: string
-  onPickFolder: () => void
+  pending: number
+  onPickFiles: () => void
 }
 
-export default function DocRenameTable({ rows, running, current, onPickFolder }: TableProps) {
+export default function DocRenameTable({ rows, running, current, pending, onPickFiles }: TableProps) {
+  const [onlyFailed, setOnlyFailed] = useState(false)
+  const failures = rows.filter(row => !row.success)
+  const filtered = onlyFailed && failures.length ? failures : rows
   return (
     <section className="doc-table-wrap">
       <div className="doc-table-head">
         <span>处理结果</span>
-        <span className="doc-table-current">{running ? current : `${rows.length} 条记录`}</span>
+        {failures.length > 0 && <button className="status-link" onClick={() => setOnlyFailed(!onlyFailed)}>
+          {onlyFailed ? '显示全部' : `只看失败（${failures.length}）`}
+        </button>}
+        <span className="doc-table-current">{running ? current : `${rows.length} 条记录 · ${pending} 份待处理`}</span>
       </div>
       <div className="doc-table-scroll">
         <table className="doc-table">
@@ -35,19 +43,19 @@ export default function DocRenameTable({ rows, running, current, onPickFolder }:
               <tr className="doc-table-empty">
                 <td colSpan={8}>
                   <EmptyState
-                    title="还没有处理结果"
-                    description="选择一个包含 PDF / Word 的文件夹，工具会自动识别类型并重命名。"
-                    actionLabel="选择文件夹"
-                    onAction={onPickFolder}
+                    title={pending ? `已选择 ${pending} 份文档` : '还没有处理结果'}
+                    description="选择单个或多个 PDF / Word 文件，也可以选择整个文件夹。"
+                    actionLabel={pending ? '追加文件' : '选择文件'}
+                    onAction={onPickFiles}
                   />
                 </td>
               </tr>
             ) : (
-              rows.map((row, index) => (
+              filtered.map((row, index) => (
                 <tr
                   key={`${row.originalFilename}-${index}`}
                   title={row.failureReason || undefined}
-                  style={{ animationDelay: `${index * 10}ms` }}
+                  style={{ animationDelay: `${Math.min(index, 10) * 10}ms` }}
                 >
                   <td className="doc-cell-name">{row.originalFilename}</td>
                   <td>{row.docType}</td>

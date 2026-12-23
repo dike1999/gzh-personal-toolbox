@@ -7,6 +7,7 @@
 }
 
 .wm-header {
+  min-width: 0;
   flex: none;
   display: flex;
   align-items: center;
@@ -17,9 +18,26 @@
 }
 
 .wm-source {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.wm-source button {
+  flex: none;
+}
+
+.wm-source select {
+  min-width: 100px;
+  max-width: 130px;
+  height: 32px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-part);
+  padding-inline: 7px;
+  color: var(--color-ink-2);
+  background: var(--color-paper-2);
+  font-size: 12px;
 }
 
 .wm-source-count {
@@ -36,6 +54,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr) 420px;
 }
 

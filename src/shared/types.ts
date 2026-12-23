@@ -54,7 +54,22 @@ export interface PdfOutputOptions {
   outputDir?: string
 }
 
+export type PdfKind = 'print' | 'watermark'
+
+export interface PdfRecovery {
+  pending: number
+  skipped: number
+  total: number
+  outputMode: PdfOutputMode
+  suffix: string
+  outputDir: string
+}
+
 export interface PdfBatchItem {
+  signed?: boolean
+  verifiedPages?: number
+  backupPath?: string
+  cancelled?: boolean
   inputPath: string
   inputName: string
   ok: boolean
@@ -65,6 +80,7 @@ export interface PdfBatchItem {
 }
 
 export interface PdfBatchResult {
+  cancelled?: number
   total: number
   succeeded: number
   failed: number
@@ -73,6 +89,10 @@ export interface PdfBatchResult {
 }
 
 export interface PdfBatchProgress {
+  phase?: 'inspect' | 'write'
+  etaSeconds?: number
+  concurrency?: number
+  paused?: boolean
   done: number
   total: number
   currentName: string
@@ -81,11 +101,15 @@ export interface PdfBatchProgress {
 export interface RenamePair {
   from: string
   to: string
+  stamp?: string
+  folder?: boolean
 }
 
 export interface RenameItemResult {
   from: string
   to: string
+  stamp?: string
+  folder?: boolean
   ok: boolean
   message?: string
 }
@@ -144,6 +168,10 @@ export interface WatermarkOptions {
 }
 
 export interface WatermarkItemResult {
+  verifiedPages?: number
+  backupPath?: string
+  cancelled?: boolean
+  signed?: boolean
   inputPath: string
   inputName: string
   ok: boolean
@@ -153,6 +181,7 @@ export interface WatermarkItemResult {
 }
 
 export interface WatermarkResult {
+  cancelled?: number
   total: number
   succeeded: number
   failed: number
@@ -183,6 +212,11 @@ export type PdfBatchResponse =
   | { ok: false; code: PdfErrorCode; message: string }
 
 export interface PdfApi {
+  pauseBatch: (kind: PdfKind, paused: boolean) => Promise<void>
+  recovery: (kind: PdfKind) => Promise<PdfRecovery | null>
+  resume: (kind: PdfKind) => Promise<PdfBatchResponse>
+  discardRecovery: (kind: PdfKind) => Promise<void>
+  cancelBatch: (kind: 'print' | 'watermark') => Promise<void>
   pickFiles: () => Promise<PdfFileInfo[]>
   pickFolder: () => Promise<PdfFolderPickResult>
   pickOutputDir: () => Promise<string | null>
@@ -193,6 +227,7 @@ export interface PdfApi {
   ) => Promise<PdfBatchResponse>
   onBatchProgress: (handler: (progress: PdfBatchProgress) => void) => () => void
   rename: (pairs: RenamePair[]) => Promise<RenameResponse>
+  previewRename: (pairs: RenamePair[]) => Promise<RenameResponse>
   runWatermark: (
     inputPaths: string[],
     options: WatermarkOptions,
@@ -201,6 +236,7 @@ export interface PdfApi {
     handler: (progress: PdfBatchProgress) => void,
   ) => () => void
   readPdf: (targetPath: string) => Promise<Uint8Array | null>
+  readOcrAsset: (name: 'det' | 'rec' | 'dict') => Promise<Uint8Array>
   preview: (targetPath: string) => Promise<void>
   print: (targetPath: string) => Promise<void>
   showInFolder: (targetPath: string) => Promise<void>
@@ -251,6 +287,7 @@ export interface DocRenameResult {
 export interface DocRenameRenameItem {
   from: string
   to: string
+  stamp?: string
   ok: boolean
   finalName?: string
   message?: string
@@ -280,10 +317,11 @@ export interface DocRenameReportResponse {
 }
 
 export interface DocRenameApi {
+  pickFiles: () => Promise<DocRenamePickResult>
   pickFolder: () => Promise<DocRenamePickResult>
   readFile: (targetPath: string) => Promise<Uint8Array | null>
   rename: (targets: Array<{ from: string; toName: string }>) => Promise<DocRenameRenameResult>
-  renameFolders: (folderPaths: string[]) => Promise<Array<{ from: string; to: string }>>
+  renameFolders: (folderPaths: string[]) => Promise<RenameItemResult[]>
   exportReport: (
     folderPath: string,
     rows: DocRenameResult[],
@@ -291,6 +329,13 @@ export interface DocRenameApi {
   fetchPage: (url: string, targetText: string) => Promise<DocRenamePageCheck>
   abortFetch: () => Promise<void>
   showInFolder: (targetPath: string) => Promise<void>
+}
+
+export interface WorkspaceApi {
+  getHistory: (key: string) => Promise<string>
+  setHistory: (key: string, content: string) => Promise<void>
+  readDrop: (paths: string[], documents: boolean) => Promise<PdfFileInfo[]>
+  cancelLocal: (kind: 'sp-archive' | 'email-draft') => Promise<void>
 }
 
 export interface LocalPathPickResult {
@@ -313,6 +358,7 @@ export interface SpArchivePreview {
 }
 
 export interface SpArchiveOptions {
+  retryFailed?: boolean
   configPath?: string
   excelPath: string
   archiveBase: string
@@ -362,6 +408,7 @@ export interface SpArchiveApi {
 }
 
 export interface EmailDraftOptions {
+  retryFailed?: boolean
   configPath?: string
   trackingPath: string
   lookupPath: string
@@ -563,4 +610,52 @@ export interface SettingsApi {
     filePath: string,
   ) => Promise<SensitiveSettingsResult>
   exportFile: () => Promise<LocalPathPickResult>
+}
+
+export interface CiphertextPageResult {
+  page: number
+  kind: 'text' | 'scanned' | 'skipped'
+  homepage: boolean
+  standardColumn: boolean
+  resultNumbers: number
+  modified: boolean
+  note: string
+}
+
+export interface CiphertextAssemblePage {
+  index: number
+  jpeg: Uint8Array
+  width: number
+  height: number
+}
+
+export interface CiphertextAssembleResult {
+  outputPath: string
+  pageCount: number
+}
+
+export interface CiphertextPreviewPage {
+  page: number
+  dataUrl: string
+  width: number
+  height: number
+}
+
+export interface CiphertextPreview {
+  filePath: string
+  pages: CiphertextPreviewPage[]
+}
+
+export interface CiphertextApi {
+  pickFiles: () => Promise<LocalPathPickResult[]>
+  pickFolder: () => Promise<LocalPathPickResult>
+  listPdfs: (folderPath: string) => Promise<string[]>
+  readFile: (filePath: string) => Promise<Uint8Array>
+  readOcrAsset: (name: 'det' | 'rec' | 'dict') => Promise<Uint8Array>
+  assemble: (
+    sourcePath: string,
+    pages: CiphertextAssemblePage[],
+    outputSuffix: string,
+  ) => Promise<CiphertextAssembleResult>
+  showInFolder: (targetPath: string) => Promise<void>
 }

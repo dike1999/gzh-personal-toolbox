@@ -115,3 +115,11 @@
 .doc-option-toggle input {
   accent-color: var(--color-accent);
 }
+
+.doc-rename-header, .doc-rename-actions, .doc-rename-options {
+  flex-wrap: wrap;
+  row-gap: var(--space-xs);
+}
+.doc-rename-header { gap: var(--space-sm); }
+.doc-btn { white-space: nowrap; }
+.doc-option-field input { width: clamp(125px, 17vw, 220px); }

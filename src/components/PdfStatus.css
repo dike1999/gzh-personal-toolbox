@@ -1,0 +1,30 @@
+.pdf-progress, .pdf-resume, .pdf-progress > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pdf-progress, .pdf-resume { flex: none; justify-content: center; }
+.pdf-progress > div { display: grid; grid-template-columns: 1fr auto; flex: 1; }
+.pdf-progress small { font-variant-numeric: tabular-nums; font-size: 11px; }
+.pdf-progress progress { grid-column: 1 / -1; width: 100%; min-width: 70px; height: 5px; accent-color: var(--color-accent); }
+.vp-run .pdf-progress, .vp-run .pdf-resume { margin-block: 0 10px; }
+.vp-workspace .pdf-progress button, .vp-workspace .pdf-resume button,
+.pdf-progress button, .pdf-resume button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px;
+  min-height: 28px;
+  width: auto;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pdf-resume button:disabled { opacity: .6; cursor: default; }

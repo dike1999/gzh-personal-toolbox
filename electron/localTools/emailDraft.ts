@@ -1,3 +1,4 @@
+import { atomicSave, localTarget } from './output'
 import { existsSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
 import { Workbook } from 'exceljs'
@@ -704,9 +705,8 @@ async function downloadTrackingTable(
     const download = await downloadPromise
     const suggested = download.suggestedFilename() || `${trackingFileName}.xlsx`
     const ext = path.extname(suggested) || '.xlsx'
-    const target = path.join(targetDir, `${trackingFileName}${ext}`)
-    await fs.rm(target, { force: true })
-    await download.saveAs(target)
+    const target = localTarget(targetDir, `${trackingFileName}${ext}`)
+    await atomicSave(target, file => download.saveAs(file))
     log(`业务报表已下载：${target}`)
     return target
   } finally {
@@ -718,6 +718,8 @@ export async function runEmailDraft(
   options: EmailDraftOptions,
   log: (message: string) => void = () => undefined,
   onStage: (stage: string) => void = () => undefined,
+  signal?: AbortSignal,
+  previous?: EmailDraftRunResult,
 ): Promise<EmailDraftRunResult> {
   onStage('download')
   const config = loadToolConfig()
@@ -737,6 +739,7 @@ export async function runEmailDraft(
   const todayFolder = options.todayFolder || profile.todayFileFolder
   const outputDir = options.outputDir || profile.todayFileFolder
 
+  signal?.throwIfAborted()
   onStage('read')
   const tracking = await loadTrackingTable(trackingPath, ra)
   const ouLookup = await loadLookupTable(
@@ -752,6 +755,7 @@ export async function runEmailDraft(
     ra.columns.lookup.raValues,
   )
 
+  signal?.throwIfAborted()
   onStage('scan')
   const files = await scanTodayFiles(todayFolder, options.recursive)
   if (!files.length) {
@@ -760,11 +764,17 @@ export async function runEmailDraft(
   const mtimes = new Map<string, Date>()
   for (const file of files) mtimes.set(file, (await fs.stat(file)).mtime)
 
+  signal?.throwIfAborted()
   onStage('match')
   const records = buildRecords(files, mtimes, tracking, ra)
   fillContacts(records, ouLookup, raLookup)
   const jobs = buildJobs(records, profile, ra)
 
+  const identity = (job: EmailDraftJob) => JSON.stringify([job.type, job.subject, job.to, job.cc, job.body, job.attachments])
+  const prior = new Map(previous?.jobs.map(job => [identity(job), job]))
+  if (previous && (prior.size !== jobs.length || jobs.some(job => !prior.has(identity(job))))) {
+    throw new Error('文件或联系人已变化，重试已中止')
+  }
   const warnings: string[] = []
   if (tracking.duplicates.length) {
     warnings.push(`业务表重复受理号：${Array.from(new Set(tracking.duplicates)).join(', ')}`)
@@ -785,7 +795,13 @@ export async function runEmailDraft(
 
   if (options.createOutlookDrafts !== false) {
     onStage('draft')
+    signal?.throwIfAborted()
     const candidates = jobs.filter((job) => {
+      const old = prior.get(identity(job))
+      if (old?.status.includes('已创建')) {
+        job.status = old.status
+        return false
+      }
       const missing = job.attachments.filter((item) => !existsSync(item))
       if (missing.length) {
         job.status = `草稿未创建：附件不存在（${path.basename(missing[0])}）`
@@ -811,15 +827,24 @@ export async function runEmailDraft(
     for (const job of jobs) job.status = '未启用 Outlook 草稿'
   }
 
+  signal?.throwIfAborted()
   if (options.exportEmlBackup) {
     onStage('draft')
     for (const job of jobs) {
+      signal?.throwIfAborted()
+      const old = prior.get(identity(job))
+      if (old?.emlPath && existsSync(old.emlPath)) {
+        job.emlPath = old.emlPath
+        emlFiles.push(old.emlPath)
+        continue
+      }
       if (!job.attachments.every((item) => existsSync(item))) continue
       const emlPath = path.join(
         outputDir,
         `草稿_${String(emlFiles.length + 1).padStart(3, '0')}_${sanitizeFileName(job.subject)}.eml`,
       )
-      await fs.writeFile(emlPath, await buildEml(job, profile.signatureHtml, signatureName), 'utf8')
+      const eml = await buildEml(job, profile.signatureHtml, signatureName)
+      await atomicSave(emlPath, file => fs.writeFile(file, eml, 'utf8'))
       job.emlPath = emlPath
       emlFiles.push(emlPath)
     }
@@ -838,11 +863,12 @@ export async function runEmailDraft(
     record.attachmentCount = String(job.attachments.length)
   }
 
+  signal?.throwIfAborted()
   onStage('writeback')
   const today = new Date()
   const pad = (value: number) => String(value).padStart(2, '0')
   const stamp = `${today.getFullYear()}${pad(today.getMonth() + 1)}${pad(today.getDate())}`
-  const outputPath = path.join(
+  const outputPath = localTarget(
     outputDir,
     ra.outputFilePattern.replace('{date}', stamp),
   )
@@ -869,7 +895,7 @@ export async function runEmailDraft(
       sheet.getCell(row, column).fill = highlight
     }
   }
-  await workbook.xlsx.writeFile(outputPath)
+  await atomicSave(outputPath, file => workbook.xlsx.writeFile(file), existsSync(outputPath))
 
   onStage('done')
   return {

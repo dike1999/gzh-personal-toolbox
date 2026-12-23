@@ -4,10 +4,10 @@ export type ToolId =
   | 'email-draft'
   | 'app-config'
   | 'virtual-print'
-  | 'watermark-print'
   | 'ciphertext'
   | 'auto-rename'
   | 'auto-watermark'
+  | 'file-compare'
 
 export interface ToolDefinition {
   id: ToolId
@@ -15,15 +15,8 @@ export interface ToolDefinition {
 }
 
 export const TOOLS: ToolDefinition[] = [
-  { id: 'doc-rename', name: '文书重命名' },
-  { id: 'sp-archive', name: 'SP 存档' },
-  { id: 'email-draft', name: '邮件草稿' },
-  { id: 'app-config', name: '应用配置' },
   { id: 'virtual-print', name: '虚拟打印工具' },
-  { id: 'watermark-print', name: '水印文件虚拟打印' },
-  { id: 'ciphertext', name: '密文' },
-  { id: 'auto-rename', name: '自动识别并重命名' },
-  { id: 'auto-watermark', name: '自动打水印' },
+  { id: 'file-compare', name: '文件比对' },
 ]
 
 export type ThemeName = 'light' | 'dark' | 'system'

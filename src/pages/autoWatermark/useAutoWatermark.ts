@@ -1,3 +1,7 @@
+import { usePdfHistory, usePdfJob, useSelection } from '../../hooks/usePdfJob'
+import { useFileDrop, mergeFiles } from '../../hooks/useFileQueue'
+import { usePreference } from '../../hooks/usePreference'
+import { sanitizeSuffix } from '../../shared/pdfOutput'
 import { useEffect, useState } from 'react'
 import type {
   PdfBatchProgress,
@@ -57,6 +61,7 @@ function renderWatermarkImage(
   color: string,
 ): WatermarkImagePayload | null {
   if (!text.trim()) return null
+  if (text.length > 4096) return null
   const scale = 3
   const pad = 10
   const fontSizePx = fontSizePt / 0.75
@@ -72,6 +77,7 @@ function renderWatermarkImage(
   const logicalWidth = Math.ceil(measured) + pad * 2
   const logicalHeight = Math.ceil(lineHeight * lines.length) + pad * 2
 
+  if (logicalWidth * logicalHeight * scale * scale > 16000000 || Math.max(logicalWidth, logicalHeight) * scale > 16384) return null
   canvas.width = Math.ceil(logicalWidth * scale)
   canvas.height = Math.ceil(logicalHeight * scale)
   context.scale(scale, scale)
@@ -133,7 +139,6 @@ export interface AutoWatermarkModel {
   setLayoutMode: (value: WatermarkLayoutMode) => void
   setPosition: (value: WatermarkPosition) => void
   setPositionPct: (xPct: number, yPct: number) => void
-  adjustSize: (delta: number) => void
   setRows: (value: number) => void
   setCols: (value: number) => void
   setPageRange: (value: 'all' | 'odd' | 'even' | 'custom') => void
@@ -145,7 +150,15 @@ export interface AutoWatermarkModel {
   pickFolder: () => Promise<void>
   pickOutputDir: () => Promise<void>
   clear: () => void
-  removeFile: (path: string) => void
+  removeFiles: (paths: string[]) => void
+  history: { id: string; batch: WatermarkResult }[]
+  openRecord: (batch: WatermarkResult) => void
+  clearHistory: () => void
+  retry: () => void
+  job: ReturnType<typeof usePdfJob>
+  targetCount: number
+  resume: () => Promise<void>
+  cancel: () => void
   selectFile: (path: string) => void
   run: () => Promise<void>
 }
@@ -157,9 +170,9 @@ export function useAutoWatermark(): AutoWatermarkModel {
   const [folderPath, setFolderPath] = useState('')
   const [text, setText] = useState('内部资料 · 禁止外传')
   const [fontId, setFontId] = useState('cjk-sans')
-  const [fontSize, setFontSize] = useState(28)
-  const [opacity, setOpacity] = useState(30)
-  const [rotation, setRotation] = useState(45)
+  const [fontSize, setFontSize] = usePreference('autoWatermark.fontSize', 28, n => n >= 10 && n <= 120)
+  const [opacity, setOpacity] = usePreference('autoWatermark.opacity', 30, n => n >= 5 && n <= 100)
+  const [rotation, setRotation] = usePreference('autoWatermark.rotation', 45, n => n >= -180 && n <= 180)
   const [color, setColor] = useState('#8a8a8a')
   const [imageDataUrl, setImageDataUrl] = useState('')
   const [imageName, setImageName] = useState('')
@@ -176,11 +189,12 @@ export function useAutoWatermark(): AutoWatermarkModel {
   const [customPages, setCustomPages] = useState('')
   const [editable, setEditable] = useState(true)
   const [outputMode, setOutputMode] = useState<'overwrite' | 'suffix'>('suffix')
-  const [suffix, setSuffix] = useState('-水印')
+  const [suffix, setSuffix] = usePreference('autoWatermark.suffix', '-水印')
   const [outputDir, setOutputDir] = useState('')
   const [preview, setPreview] = useState<WatermarkImagePayload | null>(null)
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<PdfBatchProgress | null>(null)
+  const [history, setHistory] = usePdfHistory<{ id: string; batch: WatermarkResult }>('watermark')
   const [result, setResult] = useState<WatermarkResult | null>(null)
   const [error, setError] = useState('')
 
@@ -220,13 +234,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
   async function pickFiles() {
     const picked = await window.pdfApi.pickFiles()
     if (picked.length === 0) return
-    setFiles((prev) => {
-      const merged = [...prev]
-      for (const file of picked) {
-        if (!merged.some((item) => item.path === file.path)) merged.push(file)
-      }
-      return merged
-    })
+    setFiles(prev => mergeFiles(prev, picked))
     setSelectedPath((prev) => prev ?? picked[0]?.path ?? null)
     setFolderPath('')
     setResult(null)
@@ -236,13 +244,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
   async function pickFolder() {
     const picked = await window.pdfApi.pickFolder()
     if (picked.canceled) return
-    setFiles((prev) => {
-      const merged = [...prev]
-      for (const file of picked.files) {
-        if (!merged.some((item) => item.path === file.path)) merged.push(file)
-      }
-      return merged
-    })
+    setFiles(prev => mergeFiles(prev, picked.files))
     setSelectedPath((prev) => prev ?? picked.files[0]?.path ?? null)
     setFolderPath(picked.folderPath)
     setResult(null)
@@ -263,9 +265,15 @@ export function useAutoWatermark(): AutoWatermarkModel {
     setError('')
   }
 
-  function removeFile(filePath: string) {
-    setFiles((prev) => prev.filter((file) => file.path !== filePath))
-    if (filePath === selectedPath) setSelectedPath(null)
+  useFileDrop('auto-watermark', running, files => {
+    setFiles(prev => mergeFiles(prev, files))
+    setError('')
+  })
+
+  function removeFiles(paths: string[]) {
+    const removed = new Set(paths)
+    setFiles(prev => prev.filter(file => !removed.has(file.path)))
+    if (selectedPath && removed.has(selectedPath)) setSelectedPath(null)
   }
 
   function selectFile(filePath: string) {
@@ -286,27 +294,28 @@ export function useAutoWatermark(): AutoWatermarkModel {
     setLayoutMode('custom')
   }
 
-  function adjustSize(delta: number) {
-    if (mode === 'image') {
-      setImageSize((prev) => Math.min(400, Math.max(20, prev + delta)))
-    } else {
-      setFontSize((prev) => Math.min(120, Math.max(10, prev + delta)))
-    }
+  function retry() {
+    const failed = new Set(result?.items.filter(i => !i.ok && !i.cancelled).map(i => i.inputPath))
+    const targets = files.filter(file => failed.has(file.path))
+    if (targets.length) void run(targets)
+    else setError('失败项已不在当前队列中')
   }
+  const job = usePdfJob('watermark', running, progress, result, retry)
 
-  async function run() {
-    if (files.length === 0 || running) return
-    if (!preview) {
-      setError('请先输入水印文字')
+  const targets = useSelection(files, job)
+  async function run(targets: PdfFileInfo[], resume = false) {
+    if (running || (!resume && !targets.length)) return
+    if (!resume && !preview) {
+      setError('请选择图片或检查水印文字长度')
       return
     }
-    if (outputMode === 'suffix' && !suffix.trim()) {
+    if (!resume && outputMode === 'suffix' && !sanitizeSuffix(suffix)) {
       setError('请填写输出后缀')
       return
     }
 
     setRunning(true)
-    setProgress({ done: 0, total: files.length, currentName: '' })
+    setProgress({ done: 0, total: targets.length, currentName: '' })
     setResult(null)
     setError('')
 
@@ -320,8 +329,9 @@ export function useAutoWatermark(): AutoWatermarkModel {
           : { mode: 'center' }
 
     try {
-      const response = await window.pdfApi.runWatermark(
-        files.map((file) => file.path),
+      if (!await job.slot.enter()) return
+      const response = resume ? await window.pdfApi.resume('watermark') : await window.pdfApi.runWatermark(
+        targets.map((file) => file.path),
         {
           outputMode,
           suffix,
@@ -330,7 +340,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
           customPages,
           editable,
           watermark: {
-            ...preview,
+            ...preview!,
             opacity: opacity / 100,
             rotation,
             label: mode === 'image' ? imageName : text,
@@ -343,13 +353,15 @@ export function useAutoWatermark(): AutoWatermarkModel {
         return
       }
       setResult(response.result)
-      const failures = response.result.items.filter((item) => !item.ok)
+      setHistory(prev => [{ id: String(Date.now()), batch: response.result }, ...prev.slice(0, 19)])
+      const failures = response.result.items.filter((item) => !item.ok && !item.cancelled)
       if (failures.length > 0) {
         setError(`${failures[0].inputName}：${failures[0].message ?? '写入失败'}`)
       }
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
+      job.slot.finish()
       setRunning(false)
       setProgress(null)
     }
@@ -399,7 +411,6 @@ export function useAutoWatermark(): AutoWatermarkModel {
     setLayoutMode,
     setPosition,
     setPositionPct,
-    adjustSize,
     setRows,
     setCols,
     setPageRange,
@@ -411,8 +422,14 @@ export function useAutoWatermark(): AutoWatermarkModel {
     pickFolder,
     pickOutputDir,
     clear,
-    removeFile,
+    removeFiles,
+    job, cancel: job.cancel, targetCount: targets.length,
+    resume: () => run([], true),
+    retry,
+    history,
+    clearHistory: () => setHistory([]),
+    openRecord: setResult,
     selectFile,
-    run,
+    run: () => run(targets),
   }
 }

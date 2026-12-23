@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "entrypoints": {
+    "renderer": "src/main.tsx",
+    "shell": "src/App.tsx",
+    "registry": "src/shared/tools.ts",
+    "rail": "src/components/ToolRail.tsx",
+    "contracts": "src/shared/types.ts",
+    "windowTypes": "electron/electron-env.d.ts",
+    "preload": "electron/preload.ts",
+    "main": "electron/main.ts",
+    "build": "vite.config.ts",
+    "packaging": "electron-builder.json5"
+  },
+  "tools": {
+    "doc-rename": {
+      "renderer": "src/pages/docRename",
+      "api": "docRenameApi",
+      "handler": "electron/docRename/index.ts"
+    },
+    "sp-archive": {
+      "renderer": "src/pages/spArchive",
+      "api": "spArchiveApi",
+      "handler": "electron/localTools/index.ts"
+    },
+    "email-draft": {
+      "renderer": "src/pages/emailDraft",
+      "api": "emailDraftApi",
+      "handler": "electron/localTools/index.ts"
+    },
+    "app-config": {
+      "renderer": "src/pages/appConfig",
+      "api": "settingsApi",
+      "handler": "electron/appConfig/index.ts"
+    },
+    "virtual-print": {
+      "renderer": "src/pages/virtualPrint",
+      "api": "pdfApi",
+      "handler": "electron/main.ts"
+    },
+    "ciphertext": {
+      "renderer": "src/pages/ciphertext",
+      "api": "ciphertextApi",
+      "handler": "electron/ciphertext/index.ts"
+    },
+    "auto-rename": {
+      "renderer": "src/pages/autoRename",
+      "api": "pdfApi",
+      "handler": "electron/main.ts"
+    },
+    "auto-watermark": {
+      "renderer": "src/pages/autoWatermark",
+      "api": "pdfApi",
+      "handler": "electron/main.ts"
+    },
+    "file-compare": {
+      "renderer": "src/pages/fileCompare",
+      "api": "pdfApi",
+      "handler": "electron/main.ts"
+    }
+  },
+  "checks": {
+    "typecheck": "npx tsc --noEmit",
+    "lint": "npm run lint",
+    "build": "npm run build:app",
+    "compare": "npm run test:compare",
+    "pdf": "node scripts/verify-processor.mjs"
+  }
+}

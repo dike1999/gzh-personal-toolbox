@@ -1,0 +1,565 @@
+import * as pdfjsLib from 'pdfjs-dist'
+import type { PDFPageProxy } from 'pdfjs-dist'
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { recognizeImage } from '../../../lib/ocr'
+import type {
+  Box,
+  CheckboxModel,
+  DocumentData,
+  HLine,
+  ImageRegion,
+  PageData,
+  TextRun,
+} from '../types'
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
+
+const OCR_SCALE = 3
+const STROKE_OPS = new Set([
+  pdfjsLib.OPS.stroke,
+  pdfjsLib.OPS.closeStroke,
+  pdfjsLib.OPS.fillStroke,
+  pdfjsLib.OPS.eoFillStroke,
+  pdfjsLib.OPS.closeFillStroke,
+  pdfjsLib.OPS.closeEOFillStroke,
+])
+const STATE_OPS = new Set([
+  pdfjsLib.OPS.setGState,
+  pdfjsLib.OPS.setLineWidth,
+  pdfjsLib.OPS.setLineCap,
+  pdfjsLib.OPS.setLineJoin,
+  pdfjsLib.OPS.setMiterLimit,
+  pdfjsLib.OPS.setDash,
+  pdfjsLib.OPS.setStrokeRGBColor,
+  pdfjsLib.OPS.setFillRGBColor,
+  pdfjsLib.OPS.setStrokeGray,
+  pdfjsLib.OPS.setFillGray,
+  pdfjsLib.OPS.setStrokeColor,
+  pdfjsLib.OPS.setFillColor,
+  pdfjsLib.OPS.setStrokeColorN,
+  pdfjsLib.OPS.setFillColorN,
+])
+const PAINT_STOP_OPS = new Set([
+  pdfjsLib.OPS.fill,
+  pdfjsLib.OPS.eoFill,
+  pdfjsLib.OPS.eoClip,
+  pdfjsLib.OPS.clip,
+  pdfjsLib.OPS.endPath,
+])
+
+export interface ExtractProgress {
+  phase: 'read' | 'ocr'
+  done: number
+  total: number
+  label: string
+}
+
+interface PageDraft {
+  page: number
+  width: number
+  height: number
+  runs: TextRun[]
+  highlights: Box[]
+  hLines: HLine[]
+  imageRegions: ImageRegion[]
+  checkboxCandidates: Array<{ box: Box; source: 'vector' | 'image' }>
+}
+
+function normalizeBox(x0: number, y0: number, x1: number, y1: number): Box {
+  return { x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) }
+}
+
+function boxArea(box: Box): number {
+  return Math.max(0, box.x1 - box.x0) * Math.max(0, box.y1 - box.y0)
+}
+
+function intersectionRatio(a: Box, b: Box): number {
+  const w = Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0))
+  const h = Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0))
+  const area = boxArea(a)
+  return area > 0 ? (w * h) / area : 0
+}
+
+function centerInside(inner: Box, outer: Box, pad = 1): boolean {
+  const cx = (inner.x0 + inner.x1) / 2
+  const cy = (inner.y0 + inner.y1) / 2
+  return cx >= outer.x0 - pad && cx <= outer.x1 + pad && cy >= outer.y0 - pad && cy <= outer.y1 + pad
+}
+
+function mapPoint(ctm: number[], x: number, y: number): [number, number] {
+  return [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]]
+}
+
+function toPagePoint(ctm: number[], pageHeight: number, x: number, y: number): [number, number] {
+  const [px, py] = mapPoint(ctm, x, y)
+  return [px, pageHeight - py]
+}
+
+type PdfOperatorList = Awaited<ReturnType<PDFPageProxy['getOperatorList']>>
+
+function isStrokedPath(ops: PdfOperatorList, index: number): boolean {
+  for (let i = index + 1; i < Math.min(ops.fnArray.length, index + 14); i++) {
+    const fn = ops.fnArray[i]
+    if (STROKE_OPS.has(fn)) return true
+    if (PAINT_STOP_OPS.has(fn) || fn === pdfjsLib.OPS.constructPath) return false
+    if (!STATE_OPS.has(fn)) return false
+  }
+  return false
+}
+
+function appendSegment(hLines: HLine[], a: [number, number], b: [number, number]): void {
+  const dx = Math.abs(b[0] - a[0])
+  const dy = Math.abs(b[1] - a[1])
+  if (dy < 0.6 && dx >= 24) {
+    hLines.push({ y: (a[1] + b[1]) / 2, x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]) })
+  }
+}
+
+function scanStrokedPath(
+  ops: PdfOperatorList,
+  index: number,
+  ctm: number[],
+  pageHeight: number,
+  pageWidth: number,
+  hLines: HLine[],
+  boxCandidates: Box[],
+): void {
+  const [opList, args] = ops.argsArray[index] as [number[], number[], number[]]
+  const points: Array<[number, number]> = []
+  let cursor = 0
+  let current: [number, number] | null = null
+  let start: [number, number] | null = null
+  let isRectangle = false
+  const push = (from: [number, number], to: [number, number]) => {
+    const a = toPagePoint(ctm, pageHeight, from[0], from[1])
+    const b = toPagePoint(ctm, pageHeight, to[0], to[1])
+    appendSegment(hLines, a, b)
+  }
+  for (const op of opList) {
+    if (op === pdfjsLib.OPS.moveTo || op === 13) {
+      current = [args[cursor], args[cursor + 1]]
+      start = current
+      points.push(toPagePoint(ctm, pageHeight, current[0], current[1]))
+      cursor += 2
+    } else if (op === 14) {
+      const next: [number, number] = [args[cursor], args[cursor + 1]]
+      cursor += 2
+      if (current) {
+        push(current, next)
+        points.push(toPagePoint(ctm, pageHeight, next[0], next[1]))
+      }
+      current = next
+    } else if (op === 18) {
+      if (current && start) push(current, start)
+      current = start
+    } else if (op === 19) {
+      isRectangle = true
+      const [x, y, w, h] = args.slice(cursor, cursor + 4)
+      cursor += 4
+      const corners: Array<[number, number]> = [
+        toPagePoint(ctm, pageHeight, x, y),
+        toPagePoint(ctm, pageHeight, x + w, y),
+        toPagePoint(ctm, pageHeight, x + w, y + h),
+        toPagePoint(ctm, pageHeight, x, y + h),
+      ]
+      for (let i = 0; i < 4; i++) {
+        appendSegment(hLines, corners[i], corners[(i + 1) % 4])
+        points.push(corners[i])
+      }
+      current = null
+    } else if (op === 15 || op === 16 || op === 17) {
+      cursor += 6
+      current = cursor >= 2 ? [args[cursor - 2], args[cursor - 1]] : current
+    }
+  }
+  if (points.length < 4) return
+  const xs = points.map((p) => p[0])
+  const ys = points.map((p) => p[1])
+  const box = normalizeBox(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys))
+  const bw = box.x1 - box.x0
+  const bh = box.y1 - box.y0
+  if (bw < 7 || bh < 7 || bw > 28 || bh > 28) return
+  const aspect = bw / Math.max(bh, 0.1)
+  if (aspect < 0.6 || aspect > 1.65) return
+  if (!isRectangle && points.length < 4) return
+  if (box.x0 <= 0 || box.y0 <= 0 || box.x1 >= pageWidth - 1 || box.y1 >= pageHeight - 1) return
+  boxCandidates.push(box)
+}
+
+function dedupeBoxes(boxes: Box[], tolerance = 2): Box[] {
+  const result: Box[] = []
+  for (const box of boxes) {
+    const cx = (box.x0 + box.x1) / 2
+    const cy = (box.y0 + box.y1) / 2
+    const duplicate = result.some((other) => {
+      const ox = (other.x0 + other.x1) / 2
+      const oy = (other.y0 + other.y1) / 2
+      return Math.abs(cx - ox) <= tolerance && Math.abs(cy - oy) <= tolerance
+    })
+    if (!duplicate) result.push(box)
+  }
+  return result
+}
+function extractPageGeometry(page: PDFPageProxy, pageNo: number, width: number, height: number) {
+  const hLines: HLine[] = []
+  const vectorBoxes: Box[] = []
+  const imageRegions: ImageRegion[] = []
+  const imageCheckboxes: Box[] = []
+  return page.getOperatorList().then((ops) => {
+    let ctm = [1, 0, 0, 1, 0, 0]
+    const stack: number[][] = []
+    for (let i = 0; i < ops.fnArray.length; i++) {
+      const fn = ops.fnArray[i]
+      if (fn === pdfjsLib.OPS.save) stack.push(ctm.slice())
+      else if (fn === pdfjsLib.OPS.restore) ctm = stack.pop() ?? ctm
+      else if (fn === pdfjsLib.OPS.transform) ctm = pdfjsLib.Util.transform(ctm, ops.argsArray[i])
+      else if (fn === pdfjsLib.OPS.paintFormXObjectBegin) {
+        stack.push(ctm.slice())
+        const matrix = ops.argsArray[i]?.[0]
+        if (Array.isArray(matrix)) ctm = pdfjsLib.Util.transform(ctm, matrix)
+      } else if (fn === pdfjsLib.OPS.paintFormXObjectEnd) ctm = stack.pop() ?? ctm
+      else if (fn === pdfjsLib.OPS.constructPath && isStrokedPath(ops, i)) {
+        scanStrokedPath(ops, i, ctm, height, width, hLines, vectorBoxes)
+      } else if (
+        fn === pdfjsLib.OPS.paintImageXObject ||
+        fn === pdfjsLib.OPS.paintImageMaskXObject ||
+        fn === pdfjsLib.OPS.paintInlineImageXObject
+      ) {
+        const args = ops.argsArray[i] ?? []
+        const objectId = typeof args[0] === 'string' ? args[0] : ''
+        const imageWidth = typeof args[1] === 'number' ? args[1] : 0
+        const imageHeight = typeof args[2] === 'number' ? args[2] : 0
+        const p1 = toPagePoint(ctm, height, 0, 0)
+        const p2 = toPagePoint(ctm, height, 1, 1)
+        const box = normalizeBox(p1[0], p1[1], p2[0], p2[1])
+        if (box.x1 - box.x0 < 1 || box.y1 - box.y0 < 1) continue
+        const bw = box.x1 - box.x0
+        const bh = box.y1 - box.y0
+        const aspect = bw / Math.max(bh, 0.1)
+        if (bw >= 8 && bh >= 8 && bw <= 26 && bh <= 26 && aspect >= 0.65 && aspect <= 1.55) {
+          imageCheckboxes.push(box)
+        }
+        if (bw > width * 0.95 && bh > height * 0.95) continue
+        imageRegions.push({ box, imageWidth, imageHeight, objectId })
+      }
+    }
+    const lineY = new Map<number, HLine[]>()
+    for (const line of hLines) {
+      if (line.x1 - line.x0 < 24) continue
+      const key = Math.round(line.y * 2) / 2
+      const list = lineY.get(key) ?? []
+      list.push(line)
+      lineY.set(key, list)
+    }
+    const mergedLines: HLine[] = []
+    for (const list of lineY.values()) {
+      const sorted = list.slice().sort((a, b) => a.x0 - b.x0)
+      let current = { ...sorted[0] }
+      for (let i = 1; i < sorted.length; i++) {
+        const next = sorted[i]
+        if (next.x0 <= current.x1 + 3) current.x1 = Math.max(current.x1, next.x1)
+        else {
+          mergedLines.push(current)
+          current = { ...next }
+        }
+      }
+      mergedLines.push(current)
+    }
+    const vectorUnique = dedupeBoxes(vectorBoxes, 2.5)
+    const imageCheckboxUnique = dedupeBoxes(imageCheckboxes, 2.5)
+    const mergedCandidates: PageDraft['checkboxCandidates'] = [
+      ...vectorUnique.map((box) => ({ box, source: 'vector' as const })),
+      ...imageCheckboxUnique.map((box) => ({ box, source: 'image' as const })),
+    ]
+    const checkboxCandidates: PageDraft['checkboxCandidates'] = []
+    for (const candidate of mergedCandidates) {
+      const cx = (candidate.box.x0 + candidate.box.x1) / 2
+      const cy = (candidate.box.y0 + candidate.box.y1) / 2
+      const exists = checkboxCandidates.some((other) => {
+        const ox = (other.box.x0 + other.box.x1) / 2
+        const oy = (other.box.y0 + other.box.y1) / 2
+        return Math.abs(cx - ox) <= 2.5 && Math.abs(cy - oy) <= 2.5
+      })
+      if (!exists) checkboxCandidates.push(candidate)
+    }
+    return {
+      page: pageNo,
+      width,
+      height,
+      runs: [] as TextRun[],
+      highlights: [] as Box[],
+      hLines: mergedLines,
+      imageRegions,
+      checkboxCandidates,
+    } satisfies PageDraft
+  })
+}
+
+async function renderPageCanvas(page: PDFPageProxy, scale: number): Promise<HTMLCanvasElement> {
+  const viewport = page.getViewport({ scale })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(viewport.width)
+  canvas.height = Math.ceil(viewport.height)
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('画布不可用')
+  context.fillStyle = '#ffffff'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  await page.render({
+    canvasContext: context,
+    viewport,
+    annotationMode: pdfjsLib.AnnotationMode.DISABLE,
+  }).promise
+  return canvas
+}
+
+function darknessRatio(canvas: HTMLCanvasElement, box: Box, pageWidth: number, pageHeight: number): number {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return 0
+  const sx = canvas.width / pageWidth
+  const sy = canvas.height / pageHeight
+  const x0 = Math.max(0, Math.floor(box.x0 * sx))
+  const y0 = Math.max(0, Math.floor(box.y0 * sy))
+  const x1 = Math.min(canvas.width, Math.ceil(box.x1 * sx))
+  const y1 = Math.min(canvas.height, Math.ceil(box.y1 * sy))
+  const w = x1 - x0
+  const h = y1 - y0
+  if (w < 4 || h < 4) return 0
+  const inset = Math.max(1, Math.round(Math.min(w, h) * 0.22))
+  const data = context.getImageData(x0 + inset, y0 + inset, w - inset * 2, h - inset * 2).data
+  let dark = 0
+  let total = 0
+  for (let i = 0; i < data.length; i += 4) {
+    const luma = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114
+    if (luma < 140) dark += 1
+    total += 1
+  }
+  return total ? dark / total : 0
+}
+
+function regionInkRatio(canvas: HTMLCanvasElement, box: Box, pageWidth: number, pageHeight: number): number {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return 0
+  const sx = canvas.width / pageWidth
+  const sy = canvas.height / pageHeight
+  const x0 = Math.max(0, Math.floor(box.x0 * sx))
+  const y0 = Math.max(0, Math.floor(box.y0 * sy))
+  const x1 = Math.min(canvas.width, Math.ceil(box.x1 * sx))
+  const y1 = Math.min(canvas.height, Math.ceil(box.y1 * sy))
+  const w = x1 - x0
+  const h = y1 - y0
+  if (w < 2 || h < 2) return 0
+  const data = context.getImageData(x0, y0, w, h).data
+  let dark = 0
+  let total = 0
+  for (let i = 0; i < data.length; i += 4) {
+    const luma = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114
+    if (luma < 170) dark += 1
+    total += 1
+  }
+  return total ? dark / total : 0
+}
+
+function cropRegion(
+  canvas: HTMLCanvasElement,
+  box: Box,
+  pageWidth: number,
+  pageHeight: number,
+  pad: number,
+): { data: ImageData; region: Box } | null {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return null
+  const sx = canvas.width / pageWidth
+  const sy = canvas.height / pageHeight
+  const region = {
+    x0: Math.max(0, box.x0 - pad),
+    y0: Math.max(0, box.y0 - pad),
+    x1: Math.min(pageWidth, box.x1 + pad),
+    y1: Math.min(pageHeight, box.y1 + pad),
+  }
+  const x0 = Math.max(0, Math.floor(region.x0 * sx))
+  const y0 = Math.max(0, Math.floor(region.y0 * sy))
+  const x1 = Math.min(canvas.width, Math.ceil(region.x1 * sx))
+  const y1 = Math.min(canvas.height, Math.ceil(region.y1 * sy))
+  const w = x1 - x0
+  const h = y1 - y0
+  if (w < 4 || h < 4) return null
+  return { data: context.getImageData(x0, y0, w, h), region }
+}
+
+function overlapsAny(box: Box, others: Box[], ratio = 0.35): boolean {
+  return others.some((other) => intersectionRatio(box, other) >= ratio || centerInside(box, other))
+}
+
+export async function extractDocument(
+  bytes: Uint8Array,
+  meta: { name: string; path: string },
+  onProgress: (progress: ExtractProgress) => void,
+): Promise<DocumentData> {
+  const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise
+  const drafts: PageDraft[] = []
+  const checkboxesByPage: CheckboxModel[][] = []
+  try {
+    for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
+      onProgress({ phase: 'read', done: pageNo, total: doc.numPages, label: `读取 ${meta.name} 第 ${pageNo} 页` })
+      const page = await doc.getPage(pageNo)
+      const viewport = page.getViewport({ scale: 1 })
+      const width = viewport.width
+      const height = viewport.height
+      const draft = await extractPageGeometry(page, pageNo, width, height)
+      const textContent = await page.getTextContent({ disableNormalization: true })
+      textContent.items.forEach((item, index) => {
+        if (!('str' in item)) return
+        const text = item.str
+        if (!text.trim()) return
+        const x0 = item.transform[4]
+        const baseline = item.transform[5]
+        const h = item.height
+        const y1 = height - baseline
+        const y0 = y1 - h
+        draft.runs.push({
+          id: `p${pageNo}-t${index}`,
+          text,
+          box: normalizeBox(x0, y0, x0 + item.width, y1),
+          source: 'text',
+          score: 1,
+        })
+      })
+      const annotations = await page.getAnnotations()
+      draft.highlights = annotations
+        .filter((ann) => ann.subtype === 'Highlight')
+        .map((ann) => {
+          const [x1, y1, x2, y2] = ann.rect
+          return normalizeBox(x1, height - y2, x2, height - y1)
+        })
+        .filter((box) => boxArea(box) > 1)
+      drafts.push(draft)
+      page.cleanup()
+    }
+
+    let totalOcrRegions = 0
+    const ocrPlan = drafts.map((draft) => {
+      const checkboxBoxes = draft.checkboxCandidates.map((item) => item.box)
+      const regions = dedupeBoxesRegions(
+        draft.imageRegions
+          .filter((image) => {
+            const box = image.box
+            const bw = box.x1 - box.x0
+            const bh = box.y1 - box.y0
+            if (bw < 16 && bh < 16) return false
+            if (bw * bh < 90) return false
+            return !checkboxBoxes.some((cb) => intersectionRatio(box, cb) > 0.6 || centerInside(cb, box))
+          })
+          .map((image) => image.box),
+      )
+      const fallback = regions.length === 0 && draft.runs.length === 0
+      const list = fallback
+        ? [{ x0: 8, y0: 8, x1: draft.width - 8, y1: draft.height - 8 }]
+        : regions
+      totalOcrRegions += list.length
+      return list
+    })
+
+    let doneOcr = 0
+    for (let index = 0; index < drafts.length; index++) {
+      const draft = drafts[index]
+      const page = await doc.getPage(draft.page)
+      const needsCanvas = ocrPlan[index].length > 0 || draft.checkboxCandidates.length > 0
+      let canvas: HTMLCanvasElement | null = null
+      if (needsCanvas) canvas = await renderPageCanvas(page, OCR_SCALE)
+
+      const checkboxModels: CheckboxModel[] = []
+      if (canvas) {
+        draft.checkboxCandidates.forEach((candidate, cbIndex) => {
+          const ratio = darknessRatio(canvas!, candidate.box, draft.width, draft.height)
+          checkboxModels.push({
+            id: `p${draft.page}-cb${cbIndex}`,
+            box: candidate.box,
+            checked: ratio > 0.03,
+            source: candidate.source,
+          })
+        })
+      }
+
+      if (canvas) {
+        const pageCanvas = canvas
+        await Promise.all(ocrPlan[index].map(async (regionBox) => {
+          const crop = cropRegion(pageCanvas, regionBox, draft.width, draft.height, 4)
+          if (crop) {
+            const ink = regionInkRatio(pageCanvas, regionBox, draft.width, draft.height)
+            if (ink > 0.002) {
+              const scaleX = crop.data.width / (crop.region.x1 - crop.region.x0)
+              const scaleY = crop.data.height / (crop.region.y1 - crop.region.y0)
+              try {
+                const lines = await recognizeImage(crop.data.data, crop.data.width, crop.data.height)
+                for (const line of lines) {
+                  const text = line.text.trim()
+                  if (!text || line.score < 0.25) continue
+                  const box = normalizeBox(
+                    crop.region.x0 + line.box.x0 / scaleX,
+                    crop.region.y0 + line.box.y0 / scaleY,
+                    crop.region.x0 + line.box.x1 / scaleX,
+                    crop.region.y0 + line.box.y1 / scaleY,
+                  )
+                  if (overlapsAny(box, draft.runs.map((run) => run.box), 0.3)) continue
+                  const duplicate = draft.runs.some(
+                    (run) => run.source === 'ocr' && run.text === text && intersectionRatio(box, run.box) > 0.35,
+                  )
+                  if (duplicate) continue
+                  draft.runs.push({
+                    id: `p${draft.page}-o${draft.runs.length}`,
+                    text,
+                    box,
+                    source: 'ocr',
+                    score: line.score,
+                  })
+                }
+              } catch {
+                // OCR 失败时保留文本层内容，不阻断整页比对。
+              }
+            }
+          }
+          doneOcr += 1
+          onProgress({
+            phase: 'ocr',
+            done: doneOcr,
+            total: Math.max(totalOcrRegions, 1),
+            label: `识别 ${meta.name} 第 ${draft.page} 页图片文字`,
+          })
+        }))
+      }
+      draft.runs.sort((a, b) => a.box.y0 - b.box.y0 || a.box.x0 - b.box.x0)
+      checkboxesByPage[index] = checkboxModels
+      page.cleanup()
+      if (canvas) {
+        canvas.width = 0
+        canvas.height = 0
+      }
+    }
+
+    const pages: PageData[] = drafts.map((draft, index) => ({
+      page: draft.page,
+      width: draft.width,
+      height: draft.height,
+      runs: draft.runs,
+      checkboxes: checkboxesByPage[index] ?? [],
+      highlights: draft.highlights,
+      hLines: draft.hLines,
+    }))
+    return { name: meta.name, path: meta.path, pages }
+  } finally {
+    await doc.destroy()
+  }
+}
+
+function dedupeBoxesRegions(boxes: Box[]): Box[] {
+  const result: Box[] = []
+  for (const box of boxes) {
+    const duplicate = result.some(
+      (other) =>
+        intersectionRatio(box, other) > 0.75 &&
+        intersectionRatio(other, box) > 0.75,
+    )
+    if (!duplicate) result.push(box)
+  }
+  return result
+}

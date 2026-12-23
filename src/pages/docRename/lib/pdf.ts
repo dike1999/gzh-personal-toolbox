@@ -106,7 +106,7 @@ export async function loadPdfDocument(data: Uint8Array): Promise<PDFDocumentProx
   return pdfjsLib.getDocument({ data, isEvalSupported: false }).promise
 }
 
-const pageCache = new Map<PDFPageProxy, PageData>()
+const pageCache = new WeakMap<PDFPageProxy, PageData>()
 
 export async function readPageData(pdf: PDFDocumentProxy, pageNumber: number): Promise<PageData> {
   const page = await pdf.getPage(pageNumber)
@@ -134,6 +134,7 @@ export async function readPageData(pdf: PDFDocumentProxy, pageNumber: number): P
   return result
 }
 
+let idle: number | undefined
 let ocrWorkerPromise: Promise<Awaited<ReturnType<typeof importWorker>>> | null = null
 
 async function importWorker() {
@@ -182,6 +183,7 @@ export async function ocrPdfPages(
   onProgress?: (message: string) => void,
   shouldStop?: () => boolean,
 ): Promise<OcrPage[]> {
+  window.clearTimeout(idle)
   const scale = OCR_DPI / 72
   if (!ocrWorkerPromise) {
     ocrWorkerPromise = importWorker().catch((error) => {
@@ -198,6 +200,7 @@ export async function ocrPdfPages(
     const page = await pdf.getPage(pageNumber)
     const canvas = await renderPageCanvas(page, scale)
     const result = await withCancel(worker.recognize(canvas, {}, { blocks: true }), shouldStop)
+      .finally(() => { canvas.width = canvas.height = 0; page.cleanup() })
     if (shouldStop?.()) throw new Error('已终止')
     const data = result.data as unknown as {
       text?: string
@@ -242,6 +245,7 @@ export async function ocrPdfPages(
 }
 
 export async function terminateOcrWorker(): Promise<void> {
+  window.clearTimeout(idle)
   const pending = ocrWorkerPromise
   ocrWorkerPromise = null
   if (!pending) return
@@ -251,6 +255,11 @@ export async function terminateOcrWorker(): Promise<void> {
   } catch {
     // worker already failed
   }
+}
+
+export function releaseOcrWhenIdle() {
+  window.clearTimeout(idle)
+  idle = window.setTimeout(() => void terminateOcrWorker(), 120000)
 }
 
 function clonePixels(source: Uint8ClampedArray): Uint8ClampedArray {
@@ -313,6 +322,7 @@ export async function decodePdfQr(pdf: PDFDocumentProxy): Promise<string[]> {
   const width = Math.max(1, Math.floor(canvas.width * QR_CROP_RIGHT))
   const height = Math.max(1, Math.floor(canvas.height * QR_CROP_BOTTOM))
   const image = context.getImageData(0, 0, width, height)
+  canvas.width = canvas.height = 0
   const variants = [
     image.data,
     toGray(image.data),

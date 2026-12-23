@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  CiphertextApi,
   DocRenameApi,
   EmailDraftApi,
   PdfApi,
@@ -10,7 +11,25 @@ import type {
   SettingsApi,
 } from '../src/shared/types'
 
+const ciphertextApi: CiphertextApi = {
+  pickFiles: () => ipcRenderer.invoke('ciphertext:pick-files'),
+  pickFolder: () => ipcRenderer.invoke('ciphertext:pick-folder'),
+  listPdfs: (folderPath) => ipcRenderer.invoke('ciphertext:list-pdfs', folderPath),
+  readFile: (filePath) => ipcRenderer.invoke('ciphertext:read-file', filePath),
+  readOcrAsset: (name) => ipcRenderer.invoke('pdf:read-ocr-asset', name),
+  assemble: (sourcePath, pages, outputSuffix) =>
+    ipcRenderer.invoke('ciphertext:assemble', sourcePath, pages, outputSuffix),
+  showInFolder: (targetPath) => ipcRenderer.invoke('ciphertext:show-in-folder', targetPath),
+}
+
+contextBridge.exposeInMainWorld('ciphertextApi', ciphertextApi)
+
 const pdfApi: PdfApi = {
+  pauseBatch: (kind, paused) => ipcRenderer.invoke('pdf:pause', kind, paused),
+  recovery: kind => ipcRenderer.invoke('pdf:recovery', kind),
+  resume: kind => ipcRenderer.invoke('pdf:resume', kind),
+  discardRecovery: kind => ipcRenderer.invoke('pdf:discard', kind),
+  cancelBatch: (kind) => ipcRenderer.invoke('pdf:cancel-batch', kind),
   pickFiles: () => ipcRenderer.invoke('pdf:pick-files'),
   pickFolder: () => ipcRenderer.invoke('pdf:pick-folder'),
   pickOutputDir: () => ipcRenderer.invoke('pdf:pick-output-dir'),
@@ -24,6 +43,7 @@ const pdfApi: PdfApi = {
     return () => ipcRenderer.removeListener('pdf:batch-progress', listener)
   },
   rename: (pairs: RenamePair[]) => ipcRenderer.invoke('app:rename', pairs),
+  previewRename: (pairs) => ipcRenderer.invoke('app:preview-rename', pairs),
   runWatermark: (inputPaths: string[], options: WatermarkOptions) =>
     ipcRenderer.invoke('watermark:run', inputPaths, options),
   onWatermarkProgress: (handler) => {
@@ -33,6 +53,7 @@ const pdfApi: PdfApi = {
     return () => ipcRenderer.removeListener('watermark:progress', listener)
   },
   readPdf: (targetPath: string) => ipcRenderer.invoke('pdf:read', targetPath),
+  readOcrAsset: (name) => ipcRenderer.invoke('pdf:read-ocr-asset', name),
   preview: (targetPath) => ipcRenderer.invoke('pdf:preview', targetPath),
   print: (targetPath) => ipcRenderer.invoke('pdf:print', targetPath),
   showInFolder: (targetPath) => ipcRenderer.invoke('app:show-in-folder', targetPath),
@@ -42,6 +63,7 @@ const pdfApi: PdfApi = {
 contextBridge.exposeInMainWorld('pdfApi', pdfApi)
 
 const docRenameApi: DocRenameApi = {
+  pickFiles: () => ipcRenderer.invoke('doc-rename:pick-files'),
   pickFolder: () => ipcRenderer.invoke('doc-rename:pick-folder'),
   readFile: (targetPath) => ipcRenderer.invoke('doc-rename:read-file', targetPath),
   rename: (targets) => ipcRenderer.invoke('doc-rename:rename', targets),
@@ -110,3 +132,25 @@ const settingsApi: SettingsApi = {
 }
 
 contextBridge.exposeInMainWorld('settingsApi', settingsApi)
+
+// Capture native file paths in the isolated preload, never trust arbitrary renderer paths.
+let dropped: string[] = []
+window.addEventListener('drop', event => {
+  if (!event.isTrusted) return
+  dropped = Array.from(event.dataTransfer?.files ?? [], file => (file as File & { path: string }).path)
+  window.setTimeout(() => { dropped = [] }, 0)
+}, true)
+
+const workspaceApi: import('../src/shared/types').WorkspaceApi = {
+  getHistory: (key) => ipcRenderer.invoke('workspace:history', key),
+  setHistory: (key, content) => ipcRenderer.invoke('workspace:save-history', key, content),
+  readDrop: (paths, documents) => {
+    if (!dropped.length || !Array.isArray(paths) || paths.length !== dropped.length ||
+      paths.some((item, index) => item !== dropped[index])) return Promise.resolve([])
+    const files = dropped
+    dropped = []
+    return ipcRenderer.invoke('workspace:drop', files, documents === true)
+  },
+  cancelLocal: (kind) => ipcRenderer.invoke('local-tools:cancel', kind),
+}
+contextBridge.exposeInMainWorld('workspaceApi', workspaceApi)

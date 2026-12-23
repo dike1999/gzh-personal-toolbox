@@ -1,0 +1,92 @@
+.cipher-header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cipher-header h1 {
+  font-size: 19px;
+  line-height: 1.5;
+}
+
+.cipher-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cipher-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cipher-btn:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.cipher-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cipher-btn-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.cipher-btn-primary:hover:not(:disabled) {
+  color: var(--color-accent-ink);
+  opacity: 0.88;
+}
+
+.cipher-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--color-ink-2);
+}
+
+.cipher-check select,
+.cipher-check input {
+  height: 28px;
+  padding: 0 8px;
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-size: 12px;
+}
+
+.cipher-check input:not([type=checkbox]) {
+  width: 110px;
+}
+
+.cipher-plan .cipher-check input[type=checkbox] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.cipher-check input[type='number'] {
+  width: 70px;
+}
+
+.cipher-progress {
+  font-size: 12px;
+  color: var(--color-accent);
+}

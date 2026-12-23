@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, CornerDownLeft, PanelLeft, Search, SunMoon, Wrench } from 'lucide-react'
 import './CommandPalette.css'
 import type { ThemeName, ToolDefinition, ToolId } from '../shared/tools'
 
@@ -101,9 +102,15 @@ export default function CommandPalette({
     setSelected((current) => Math.min(current, Math.max(filtered.length - 1, 0)))
   }, [filtered.length])
 
+  useEffect(() => {
+    if (open) inputRef.current?.closest('.cmd-panel')?.querySelector('.is-selected')
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [open, selected, query])
+
   if (!open) return null
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setSelected((current) => (filtered.length ? (current + 1) % filtered.length : 0))
@@ -127,7 +134,7 @@ export default function CommandPalette({
       <button className="cmd-backdrop" onClick={onClose} aria-label="关闭命令面板" />
       <div className="cmd-panel">
         <div className="cmd-search">
-          <span className="cmd-search-dot" aria-hidden="true" />
+          <Search size={18} aria-hidden="true" />
           <input
             ref={inputRef}
             value={query}
@@ -146,6 +153,7 @@ export default function CommandPalette({
             <div className="cmd-empty">没有匹配的命令</div>
           ) : (
             filtered.map((command, index) => {
+              const Icon = command.group === '工具' ? Wrench : command.group === '外观' ? SunMoon : PanelLeft
               const showGroup =
                 index === 0 || filtered[index - 1]?.group !== command.group
               return (
@@ -154,12 +162,13 @@ export default function CommandPalette({
                   <button
                     key={command.id}
                     className={`cmd-item${index === selected ? ' is-selected' : ''}`}
-                    onMouseEnter={() => setSelected(index)}
+                    onMouseMove={() => setSelected(index)}
                     onClick={command.run}
                   >
-                    <span className="cmd-item-mark" aria-hidden="true" />
+                    <Icon size={16} aria-hidden="true" />
                     <span className="cmd-item-label">{command.label}</span>
-                    {command.hint && <span className="cmd-item-hint">{command.hint}</span>}
+                    {command.hint && <Check size={16} aria-label={command.hint} />}
+                    {index === selected && <CornerDownLeft size={15} aria-hidden="true" />}
                   </button>
                 </Fragment>
               )

@@ -1,0 +1,41 @@
+.rename-history {
+  color: var(--color-ink);
+  background: var(--color-float);
+  width: min(570px, 90%);
+  max-height: 72vh;
+  padding: 0 var(--space-lg);
+  font-size: 13px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-float);
+}
+.rename-history::backdrop { background: rgb(12 14 18 / 35%); }
+.rename-history header, .rename-history section > div {
+  display: flex;
+  gap: var(--space-md);
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.rename-history header {
+  padding-block: var(--space-md);
+  font-size: var(--text-title);
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  background: inherit;
+}
+.rename-history section, .rename-history > p {
+  padding-block: var(--space-md);
+  border-top: 1px solid var(--color-rule);
+}
+.rename-history summary { margin-top: 6px; cursor: pointer; color: var(--color-accent); }
+.rename-history p { overflow-wrap: anywhere; padding: 6px; }
+.rename-history section span, .rename-history details p { color: var(--color-muted); }
+.rename-history-trigger, .rename-history .btn-clear {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 5px;
+  padding-inline: 10px;
+}

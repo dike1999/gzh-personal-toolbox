@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import type { DocRenameDocType, DocRenameFileInfo, DocRenameResult } from '../../../shared/types'
+import type { DocRenameDocType, DocRenameFileInfo, DocRenameResult, RenameItemResult } from '../../../shared/types'
 import type { DocConfig, DocContext, DocLine, ReferenceMeta, SourceBundle } from './types'
 import { buildDocConfigs } from './configs'
 import { detectDocumentType, detectDocumentTypeFromMultipleSources, runConfigExtraction } from './text'
@@ -152,6 +152,7 @@ interface ProcessOptions {
   renamedNames: string[]
   log: (message: string) => void
   shouldStop?: () => boolean
+  onMove?: (move: RenameItemResult) => void
   onStage?: (stage: ProcessingStage) => void
 }
 
@@ -220,6 +221,7 @@ async function processWordFile(
         errorCategory: ERROR_CATEGORY.FILE_RENAME,
       })
     }
+    if (item.from !== item.to) options.onMove?.(item)
     log(`重命名成功: ${item.finalName}`)
     return emptyResult(file, {
       docType,
@@ -228,7 +230,7 @@ async function processWordFile(
       success: true,
     })
   } catch (error) {
-    if (error instanceof ProcessingCanceled) throw error
+    if (options.shouldStop?.() || error instanceof ProcessingCanceled) throw new ProcessingCanceled()
     return emptyResult(file, {
       failureReason: (error as Error).message,
       errorCategory: ERROR_CATEGORY.WORD_OPEN,
@@ -242,6 +244,7 @@ async function processPdfFile(
 ): Promise<DocRenameResult> {
   const { log, useOcr, checkQr, qrTargetText } = options
   let pdf: PDFDocumentProxy | null = null
+  let detectedType: DocRenameDocType = '未知'
   try {
     log('')
     log(`处理文件: ${file.name}`)
@@ -294,6 +297,7 @@ async function processPdfFile(
       firstOcrText,
       log,
     )
+    detectedType = docType
     options.onStage?.('detect')
     ensureActive(options)
     log(`识别类型: ${docType}`)
@@ -391,6 +395,7 @@ async function processPdfFile(
         ...valuesFrom(results),
       })
     }
+    if (item.from !== item.to) options.onMove?.(item)
     log(`重命名成功: ${item.finalName}`)
     return emptyResult(file, {
       docType,
@@ -414,6 +419,7 @@ async function processPdfFile(
           ? ERROR_CATEGORY.PAGE_READ
           : ERROR_CATEGORY.UNKNOWN
     return emptyResult(file, {
+      docType: detectedType,
       failureReason: message,
       errorCategory: category,
     })

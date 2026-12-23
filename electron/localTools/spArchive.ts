@@ -1,3 +1,4 @@
+import { atomicSave, localTarget } from './output'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -379,6 +380,7 @@ async function uploadProjects(
   targetUrl: string,
   log: LogFn,
   onStage?: (stage: string) => void,
+  signal?: AbortSignal,
 ): Promise<Map<number, string>> {
   const status = new Map<number, string>()
   const projectMap = new Map<string, string[]>()
@@ -429,6 +431,7 @@ async function uploadProjects(
     const total = projectMap.size
     let index = 0
     for (const [projectNo, files] of projectMap) {
+      signal?.throwIfAborted()
       index += 1
       onStage?.('upload')
       log(`开始处理 ${index}/${total} 项目编号：${projectNo}（文件数 ${files.length}）`)
@@ -442,6 +445,7 @@ async function uploadProjects(
         const folderPage = await openProjectFolder(context, detailPage)
         await folderPage.waitForSelector(UPLOAD_BUTTON, { state: 'visible', timeout: WAIT_TIMEOUT })
         log('已进入项目文件管理页')
+        signal?.throwIfAborted()
         await uploadFilesToCurrentFolder(folderPage, files, log)
         for (const row of projectRows.get(projectNo) ?? []) status.set(row, '上传成功')
         log(`项目编号 ${projectNo} 处理完成`)
@@ -475,6 +479,8 @@ export async function runArchive(
   options: SpArchiveOptions,
   log: LogFn = () => undefined,
   onStage: (stage: string) => void = () => undefined,
+  signal?: AbortSignal,
+  previous?: SpArchiveRunResult,
 ): Promise<SpArchiveRunResult> {
   onStage('read')
   const config = loadToolConfig()
@@ -493,7 +499,7 @@ export async function runArchive(
 
   const archiveBase = resolvePath(options.archiveBase || profile.archiveBasePrefix)
   const company = (options.companyFolder || profile.archiveCompanyFolder).trim()
-  const baseDir = path.join(archiveBase, `${fiscalYearLabel()}${ra.fiscalYearSuffix}`, company)
+  const baseDir = localTarget(archiveBase, `${fiscalYearLabel()}${ra.fiscalYearSuffix}`, company)
   const stats: SpArchiveStats = {
     archived: 0,
     skipped: 0,
@@ -502,6 +508,12 @@ export async function runArchive(
     uploadPlanned: 0,
     uploadSkipped: 0,
   }
+  const prior = new Map(previous?.items.map(item => [item.row, item]))
+  if (previous && (prior.size !== rows.length || rows.some(row => {
+    const old = prior.get(row.row)
+    return old?.project !== row.project || old.sourcePath !== row.path || old.fileType !== row.type
+  }))) throw new Error('汇总内容已变更，请重新预览')
+  signal?.throwIfAborted()
   const archiveResults = new Map<number, { dest: string; status: string }>()
 
   if (options.enableArchive !== false) {
@@ -509,6 +521,13 @@ export async function runArchive(
     log('')
     log('========== 第一步：存档 ==========')
     for (const row of rows) {
+      signal?.throwIfAborted()
+      const priorItem = prior.get(row.row)
+      if (priorItem && !priorItem.status.startsWith('存档失败')) {
+        archiveResults.set(row.row, { dest: priorItem.dest, status: priorItem.status })
+        stats.skipped++
+        continue
+      }
       const folderName = ra.archiveFolderMap[row.type]
       if (!folderName) {
         archiveResults.set(row.row, { dest: '', status: '无需存档' })
@@ -530,8 +549,8 @@ export async function runArchive(
       try {
         const source = resolvePath(row.path)
         await fs.access(source)
-        const dest = await uniqueTargetPath(path.join(baseDir, folderName), path.basename(source))
-        await fs.copyFile(source, dest)
+        const dest = await uniqueTargetPath(localTarget(baseDir, folderName), path.basename(source))
+        await fs.copyFile(source, dest, fs.constants.COPYFILE_EXCL)
         archiveResults.set(row.row, { dest, status: '已存档' })
         stats.archived += 1
         log(`已存档：${path.basename(source)} -> ${dest}`)
@@ -553,20 +572,23 @@ export async function runArchive(
     }
     log('')
     log('========== 第二步：上传 ==========')
+    signal?.throwIfAborted()
     uploadStatus = await uploadProjects(
-      rows,
+      rows.filter(row => !previous || prior.get(row.row)?.uploadStatus.startsWith('失败')),
       profile,
       config.raProcessProjectUrl,
       log,
       onStage,
+      signal,
     )
+    signal?.throwIfAborted()
   } else {
     for (const row of rows) uploadStatus.set(row.row, '未启用上传')
   }
 
   const items: SpArchiveItemResult[] = rows.map((row) => {
     const archive = archiveResults.get(row.row) ?? { dest: row.dest, status: '未处理' }
-    const upload = uploadStatus.get(row.row) ?? '未处理'
+    const upload = uploadStatus.get(row.row) ?? prior.get(row.row)?.uploadStatus ?? '未处理'
     if (upload === '上传成功') stats.uploadPlanned += 1
     else stats.uploadSkipped += 1
     return {
@@ -604,11 +626,12 @@ export async function runArchive(
     }
   }
 
+  signal?.throwIfAborted()
   onStage('writeback')
   const outputExcelPath = options.writeBack
     ? options.excelPath
     : uniqueOutputPath(options.excelPath, '_执行结果')
-  await data.workbook.xlsx.writeFile(outputExcelPath)
+  await atomicSave(outputExcelPath, file => data.workbook.xlsx.writeFile(file), options.writeBack)
 
   const planMap = new Map<string, { rows: number[]; files: string[] }>()
   for (const item of items) {

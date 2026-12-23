@@ -20,10 +20,10 @@
 | 邮件草稿 | 可用 | 本地业务表匹配、联系人填充与 Outlook 草稿生成 |
 | 应用配置 | 可用 | 运行时导入并保存敏感配置，不写入源码 |
 | 虚拟打印工具 | 可用 | 批量 PDF 虚拟打印 / 水印清理 |
-| 水印文件虚拟打印 | 待开放 | — |
-| 密文 | 待开放 | — |
-| 自动识别并重命名 | 待开放 | — |
-| 自动打水印 | 待开放 | — |
+| 密文 | 可用 | 检验报告标准要求整列与检验结果数字遮盖，支持扫描页 OCR |
+| 自动识别并重命名 | 部分可用 | 规则重命名可用，智能识别尚未接入 |
+| 自动打水印 | 已接入 | 预览并批量添加 PDF 水印 |
+| 文件比对 | 可用 | 两份 PDF 逐字段核对、字符级差异定位与本地 OCR |
 
 ## 虚拟打印工具
 
@@ -65,17 +65,16 @@
 | --- | --- |
 | Windows x64 | `GZH 个人工具箱-<version>-win-x64-Setup.exe`（安装版） |
 | Windows x64 | `GZH 个人工具箱-<version>-win-x64.zip`（免安装） |
-| macOS Apple Silicon | `GZH 个人工具箱-<version>-mac-arm64.dmg` |
-| macOS Intel | `GZH 个人工具箱-<version>-mac-x64.dmg` |
-| macOS | 对应 `.zip` 免安装版 |
 
-安装包未签名：macOS 首次打开需右键「打开」，Windows 会触发 SmartScreen，选择「更多信息 → 仍要运行」。
+安装包未签名：Windows 会触发 SmartScreen，选择「更多信息 → 仍要运行」。
 
 ## 本地开发
 
 环境要求：Node.js 22+、npm（本项目强制 npm，禁止 yarn / pnpm）。
 
 模块目录、状态、样式与 IPC 约定见 [工具箱-模块开发规范.md](docs/工具箱-模块开发规范.md)。
+
+按工具查找页面、IPC 和主进程实现，见[项目架构](docs/项目架构.md)。AI 协作从 [AGENTS.md](AGENTS.md) 开始，按[验证指南](docs/AI项目配置.md)选择检查项。脚本可读取[项目索引](ai-project.json)。
 
 ```bash
 git clone https://github.com/dike1999/gzh-personal-toolbox.git
@@ -95,9 +94,7 @@ npm run dev
 | `npx tsc --noEmit` | TypeScript 类型检查 |
 | `node scripts/verify-processor.mjs` | 处理器回归：注释 / OCG / 普通 PDF（需要 Node 24 直接运行 TS） |
 | `npm run build:app` | 构建 `dist/` 与 `dist-electron/`，不打包安装包 |
-| `npm run dist:mac` | 打包 macOS dmg + zip（arm64、x64） |
 | `npm run dist:win` | 打包 Windows NSIS + zip（x64） |
-| `npm run dist:all` | 同时打包 macOS 与 Windows |
 
 ## 更换应用图标
 
@@ -121,9 +118,8 @@ scripts/build-icons.sh /path/to/icon.png
 
 推送到 `v*` 标签会触发 [.github/workflows/release.yml](.github/workflows/release.yml)：
 
-1. `macos-15-intel` 构建 macOS arm64/x64 的 dmg 与 zip
-2. `windows-latest` 构建 Windows x64 的 NSIS 与 zip
-3. 自动创建 GitHub Release 并上传上述产物
+1. `windows-latest` 构建 Windows x64 的 NSIS 与 zip
+2. 自动创建 GitHub Release 并上传上述产物
 
 ```bash
 npm version 1.0.2 --no-git-tag-version
@@ -159,6 +155,10 @@ src/
       components/         模板栏、规则编辑、预览表、智能识别占位
     autoWatermark/        自动打水印
       components/         单页 PDF 预览、参数表单、参数滑杆
+    fileCompare/          文件比对
+      components/         文件选择、双页对照、差异清单
+      lib/                PDF 元素提取、字段对齐、字符级 diff
+  lib/ocr.ts              共享本地 OCR（RapidOCR worker）
   App.css / tokens.css    全局设计 token、外壳与通用状态
   shared/                 工具注册表与进程间类型
 scripts/

@@ -1,25 +1,22 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, protocol, shell } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
-import { PdfProcessError, inspectPdf, processPdfTo } from './pdf/processor'
+import { PdfProcessError } from './pdf/processor'
 import type {
-  PdfBatchItem,
-  PdfBatchResponse,
   PdfFileInfo,
   PdfFolderPickResult,
   PdfInspectResponse,
-  PdfOutputOptions,
-  RenameItemResult,
-  RenamePair,
-  RenameResponse,
-  WatermarkOptions,
-  WatermarkResponse,
 } from '../src/shared/types'
-import { runWatermarkBatch } from './pdf/watermark'
+import { registerPdfJobs } from './pdf/jobs'
+import { executeInWorker } from './pdf/pool'
+import { handle, allowedFile, grantFile, grantFolder, trustWindow } from './access'
 import { registerDocRenameIpc } from './docRename'
+import { renameBatch } from './rename/service'
 import { registerLocalToolsIpc } from './localTools'
+import { registerWorkspace } from './workspace'
 import { registerAppConfigIpc } from './appConfig'
+import { registerCiphertextIpc } from './ciphertext'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -28,9 +25,11 @@ protocol.registerSchemesAsPrivileged([
   },
 ])
 
+registerPdfJobs()
 registerDocRenameIpc()
 registerLocalToolsIpc()
 registerAppConfigIpc()
+registerCiphertextIpc()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -45,6 +44,7 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
   : RENDERER_DIST
 
 let win: BrowserWindow | null = null
+registerWorkspace(() => win)
 
 function createWindow() {
   win = new BrowserWindow({
@@ -61,11 +61,24 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       plugins: true,
     },
   })
 
+  trustWindow(win.webContents)
+  win.webContents.on('will-prevent-unload', event => {
+    if (!win) return
+    const response = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: '仍有任务正在执行',
+      detail: '关闭窗口会中断处理，已完成的操作将保留。',
+      buttons: ['继续处理', '关闭窗口'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (response === 1) event.preventDefault()
+  })
   win.on('closed', () => {
     win = null
   })
@@ -86,6 +99,7 @@ function parentWindow(sender: Electron.WebContents): BrowserWindow | undefined {
 }
 
 async function toFileInfo(filePath: string, root?: string): Promise<PdfFileInfo> {
+  await grantFile(filePath)
   const stat = await fs.stat(filePath)
   const info: PdfFileInfo = {
     path: filePath,
@@ -108,6 +122,7 @@ async function collectPdfFiles(root: string): Promise<PdfFileInfo[]> {
     }
 
     for (const entry of entries) {
+      if (found.length >= 5000) throw new Error('一次最多导入 5000 份 PDF')
       if (entry.name.startsWith('.')) continue
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) {
@@ -123,7 +138,7 @@ async function collectPdfFiles(root: string): Promise<PdfFileInfo[]> {
   return Promise.all(found.map((filePath) => toFileInfo(filePath, root)))
 }
 
-ipcMain.handle('pdf:pick-files', async (event): Promise<PdfFileInfo[]> => {
+handle('pdf:pick-files', async (event): Promise<PdfFileInfo[]> => {
   const dialogOptions: Electron.OpenDialogOptions = {
     title: '选择要处理的 PDF（可多选）',
     properties: ['openFile', 'multiSelections'],
@@ -138,7 +153,7 @@ ipcMain.handle('pdf:pick-files', async (event): Promise<PdfFileInfo[]> => {
   return Promise.all(result.filePaths.map((filePath) => toFileInfo(filePath)))
 })
 
-ipcMain.handle('pdf:pick-folder', async (event): Promise<PdfFolderPickResult> => {
+handle('pdf:pick-folder', async (event): Promise<PdfFolderPickResult> => {
   const dialogOptions: Electron.OpenDialogOptions = {
     title: '选择包含 PDF 的文件夹（含子文件夹）',
     properties: ['openDirectory'],
@@ -153,10 +168,11 @@ ipcMain.handle('pdf:pick-folder', async (event): Promise<PdfFolderPickResult> =>
     return { canceled: true, folderPath: '', files: [] }
   }
 
+  await grantFolder(folderPath)
   return { canceled: false, folderPath, files: await collectPdfFiles(folderPath) }
 })
 
-ipcMain.handle('pdf:pick-output-dir', async (event): Promise<string | null> => {
+handle('pdf:pick-output-dir', async (event): Promise<string | null> => {
   const dialogOptions: Electron.OpenDialogOptions = {
     title: '选择另存为新文件的目录',
     properties: ['openDirectory', 'createDirectory'],
@@ -166,131 +182,18 @@ ipcMain.handle('pdf:pick-output-dir', async (event): Promise<string | null> => {
     ? await dialog.showOpenDialog(parent, dialogOptions)
     : await dialog.showOpenDialog(dialogOptions)
 
-  return result.canceled ? null : (result.filePaths[0] ?? null)
+  return result.canceled || !result.filePaths[0] ? null : grantFolder(result.filePaths[0])
 })
 
-function sanitizeSuffix(raw: string): string {
-  const cleaned = raw.trim().replace(/[\\/:*?"<>|]/g, '')
-  if (!cleaned) return ''
-  return cleaned.startsWith('-') || cleaned.startsWith('_') ? cleaned : `-${cleaned}`
-}
-
-async function resolveOutputPath(
-  inputPath: string,
-  options: PdfOutputOptions,
-): Promise<string> {
-  if (options.outputMode === 'overwrite') return inputPath
-
-  const suffix = sanitizeSuffix(options.suffix)
-  if (!suffix) throw new PdfProcessError('invalid', '请填写输出后缀，例如 -已处理')
-
-  const dir = options.outputDir?.trim() || path.dirname(inputPath)
-  try {
-    const stat = await fs.stat(dir)
-    if (!stat.isDirectory()) throw new Error('not a directory')
-  } catch {
-    throw new PdfProcessError('io', '输出文件夹不存在，请重新选择')
-  }
-  const base = path.basename(inputPath, path.extname(inputPath))
-  for (let attempt = 0; attempt < 1000; attempt += 1) {
-    const tail = attempt === 0 ? '' : `_${attempt}`
-    const candidate = path.join(dir, `${base}${suffix}${tail}.pdf`)
-    try {
-      await fs.access(candidate)
-    } catch {
-      return candidate
-    }
-  }
-  throw new PdfProcessError('io', '同名输出文件过多，无法生成新文件名')
-}
-
-ipcMain.handle(
-  'pdf:run-batch',
-  async (
-    event,
-    inputPaths: unknown,
-    options: unknown,
-  ): Promise<PdfBatchResponse> => {
-    if (
-      !Array.isArray(inputPaths) ||
-      inputPaths.length === 0 ||
-      inputPaths.some((item) => typeof item !== 'string' || !item)
-    ) {
-      return { ok: false, code: 'invalid', message: '请先选择要处理的 PDF 文件' }
-    }
-
-    const raw = (options ?? {}) as Partial<PdfOutputOptions>
-    if (raw.outputMode !== 'overwrite' && raw.outputMode !== 'suffix') {
-      return { ok: false, code: 'invalid', message: '请选择保存方式' }
-    }
-    const outputOptions: PdfOutputOptions = {
-      outputMode: raw.outputMode,
-      suffix: typeof raw.suffix === 'string' ? raw.suffix : '',
-      outputDir: typeof raw.outputDir === 'string' ? raw.outputDir : '',
-    }
-
-    const startedAt = Date.now()
-    const items: PdfBatchItem[] = []
-    const total = inputPaths.length
-
-    event.sender.send('pdf:batch-progress', {
-      done: 0,
-      total,
-      currentName: '',
-    })
-
-    for (const inputPath of inputPaths as string[]) {
-      const inputName = path.basename(inputPath)
-      try {
-        const outputPath = await resolveOutputPath(inputPath, outputOptions)
-        const result = await processPdfTo(inputPath, outputPath)
-        items.push({
-          inputPath,
-          inputName,
-          ok: true,
-          outputPath,
-          result,
-        })
-      } catch (error) {
-        const code =
-          error instanceof PdfProcessError ? error.code : ('unknown' as const)
-        items.push({
-          inputPath,
-          inputName,
-          ok: false,
-          code,
-          message: (error as Error).message,
-        })
-      }
-      event.sender.send('pdf:batch-progress', {
-        done: items.length,
-        total,
-        currentName: inputName,
-      })
-    }
-
-    return {
-      ok: true,
-      result: {
-        total: items.length,
-        succeeded: items.filter((item) => item.ok).length,
-        failed: items.filter((item) => !item.ok).length,
-        items,
-        durationMs: Date.now() - startedAt,
-      },
-    }
-  },
-)
-
-ipcMain.handle(
+handle(
   'pdf:inspect',
   async (_event, targetPath: unknown): Promise<PdfInspectResponse> => {
-    if (typeof targetPath !== 'string' || !targetPath) {
+    if (typeof targetPath !== 'string' || !await allowedFile(targetPath)) {
       return { ok: false, code: 'invalid', message: '参数不合法' }
     }
 
     try {
-      const result = await inspectPdf(targetPath)
+      const result = await executeInWorker({ type: 'inspect', input: targetPath }, new AbortController().signal)
       return { ok: true, result }
     } catch (error) {
       if (error instanceof PdfProcessError) {
@@ -301,125 +204,30 @@ ipcMain.handle(
   },
 )
 
-ipcMain.handle('app:show-in-folder', async (_event, targetPath: unknown) => {
+handle('app:show-in-folder', async (_event, targetPath: unknown) => {
   if (typeof targetPath === 'string' && targetPath) {
     shell.showItemInFolder(targetPath)
   }
 })
 
-ipcMain.handle('app:rename', async (_event, pairs: unknown): Promise<RenameResponse> => {
-  if (
-    !Array.isArray(pairs) ||
-    pairs.length === 0 ||
-    pairs.some(
-      (pair) =>
-        typeof pair !== 'object' ||
-        pair === null ||
-        typeof (pair as RenamePair).from !== 'string' ||
-        typeof (pair as RenamePair).to !== 'string' ||
-        !(pair as RenamePair).from ||
-        !(pair as RenamePair).to,
-    )
-  ) {
-    return { ok: false, code: 'invalid', message: '重命名参数不合法' }
-  }
-
-  const items: RenameItemResult[] = []
-
-  for (const pair of pairs as RenamePair[]) {
-    if (pair.from === pair.to) continue
-    try {
-      try {
-        await fs.access(pair.to)
-        items.push({ from: pair.from, to: pair.to, ok: false, message: '目标文件名已存在' })
-        continue
-      } catch {
-        // target does not exist
-      }
-      await fs.rename(pair.from, pair.to)
-      items.push({ from: pair.from, to: pair.to, ok: true })
-    } catch (error) {
-      items.push({
-        from: pair.from,
-        to: pair.to,
-        ok: false,
-        message: (error as Error).message,
-      })
+async function renameSelected(pairs: unknown, preview = false) {
+  if (!Array.isArray(pairs) || !pairs.length || pairs.length > 10000) return renameBatch([], preview)
+  for (const pair of pairs) {
+    // Undo records have a version stamp verified by moveDocument, including after restart.
+    if (!pair || (!(typeof pair.stamp === 'string' && pair.stamp && !preview) && !await allowedFile(pair.from, true))) {
+      return { ok: false, code: 'invalid', message: '请先选择要重命名的文件' }
     }
   }
-
-  return {
-    ok: true,
-    result: {
-      total: items.length,
-      renamed: items.filter((item) => item.ok).length,
-      failed: items.filter((item) => !item.ok).length,
-      items,
-    },
+  const response = await renameBatch(pairs, preview)
+  if (response.ok && !preview) {
+    for (const item of response.result.items) {
+      if (item.ok && !item.folder) await grantFile(item.to).catch(() => undefined)
+    }
   }
-})
-
-ipcMain.handle(
-  'watermark:run',
-  async (
-    event,
-    inputPaths: unknown,
-    options: unknown,
-  ): Promise<WatermarkResponse> => {
-    if (
-      !Array.isArray(inputPaths) ||
-      inputPaths.length === 0 ||
-      inputPaths.some((item) => typeof item !== 'string' || !item)
-    ) {
-      return { ok: false, code: 'invalid', message: '请先选择要处理的 PDF 文件' }
-    }
-
-    const parsed = (options ?? {}) as Partial<WatermarkOptions>
-    const watermark = parsed.watermark
-    if (
-      !watermark ||
-      typeof watermark.dataUrl !== 'string' ||
-      !watermark.dataUrl ||
-      typeof watermark.widthPt !== 'number' ||
-      typeof watermark.heightPt !== 'number' ||
-      typeof watermark.opacity !== 'number' ||
-      typeof watermark.rotation !== 'number'
-    ) {
-      return { ok: false, code: 'invalid', message: '水印参数不合法' }
-    }
-    if (parsed.outputMode !== 'overwrite' && parsed.outputMode !== 'suffix') {
-      return { ok: false, code: 'invalid', message: '请选择保存方式' }
-    }
-    if (
-      !parsed.layout ||
-      !['center', 'position', 'tile', 'custom'].includes(parsed.layout.mode)
-    ) {
-      return { ok: false, code: 'invalid', message: '水印布局不合法' }
-    }
-    if (!['all', 'odd', 'even', 'custom'].includes(parsed.pageRange ?? '')) {
-      return { ok: false, code: 'invalid', message: '页面范围不合法' }
-    }
-    if (parsed.pageRange === 'custom' && !String(parsed.customPages ?? '').trim()) {
-      return { ok: false, code: 'invalid', message: '请填写自定义页码，例如 1-3,5' }
-    }
-
-    try {
-      const result = await runWatermarkBatch(
-        inputPaths as string[],
-        parsed as WatermarkOptions,
-        (done, total, currentName) =>
-          event.sender.send('watermark:progress', { done, total, currentName }),
-      )
-      return { ok: true, result }
-    } catch (error) {
-      return {
-        ok: false,
-        code: 'unknown',
-        message: (error as Error).message,
-      }
-    }
-  },
-)
+  return response
+}
+handle('app:preview-rename', (_, pairs: unknown) => renameSelected(pairs, true))
+handle('app:rename', (_, pairs: unknown) => renameSelected(pairs))
 
 function openPdfPreview(targetPath: string): BrowserWindow {
   const preview = new BrowserWindow({
@@ -439,13 +247,13 @@ function openPdfPreview(targetPath: string): BrowserWindow {
   return preview
 }
 
-ipcMain.handle('pdf:preview', async (_event, targetPath: unknown) => {
-  if (typeof targetPath !== 'string' || !targetPath) return
+handle('pdf:preview', async (_event, targetPath: unknown) => {
+  if (typeof targetPath !== 'string' || !await allowedFile(targetPath)) return
   openPdfPreview(targetPath)
 })
 
-ipcMain.handle('pdf:read', async (_event, targetPath: unknown) => {
-  if (typeof targetPath !== 'string' || !targetPath) return null
+handle('pdf:read', async (_event, targetPath: unknown) => {
+  if (typeof targetPath !== 'string' || !await allowedFile(targetPath)) return null
   try {
     const buffer = await fs.readFile(targetPath)
     return new Uint8Array(buffer)
@@ -454,8 +262,22 @@ ipcMain.handle('pdf:read', async (_event, targetPath: unknown) => {
   }
 })
 
-ipcMain.handle('pdf:print', async (_event, targetPath: unknown) => {
-  if (typeof targetPath !== 'string' || !targetPath) return
+handle('pdf:read-ocr-asset', async (_event, name: unknown) => {
+  const files = {
+    det: 'ch_PP-OCRv4_det_infer.onnx',
+    rec: 'ch_PP-OCRv4_rec_infer.onnx',
+    dict: 'ppocr_keys_v1.txt',
+  } as const
+  if (name !== 'det' && name !== 'rec' && name !== 'dict') {
+    throw new Error('OCR 资源名称不合法')
+  }
+  const publicDir = process.env.VITE_PUBLIC ?? ''
+  const bytes = await fs.readFile(path.join(publicDir, 'ocr', files[name]))
+  return new Uint8Array(bytes)
+})
+
+handle('pdf:print', async (_event, targetPath: unknown) => {
+  if (typeof targetPath !== 'string' || !await allowedFile(targetPath)) return
 
   const preview = openPdfPreview(targetPath)
   preview.webContents.once('did-finish-load', () => {
@@ -470,8 +292,8 @@ ipcMain.handle('pdf:print', async (_event, targetPath: unknown) => {
   })
 })
 
-ipcMain.handle('app:open-path', async (_event, targetPath: unknown) => {
-  if (typeof targetPath === 'string' && targetPath) {
+handle('app:open-path', async (_event, targetPath: unknown) => {
+  if (typeof targetPath === 'string' && await allowedFile(targetPath)) {
     const message = await shell.openPath(targetPath)
     if (message) console.error('[open-path]', message)
   }
@@ -505,11 +327,11 @@ if (!hasLock) {
     if (process.platform === 'darwin' && app.dock) {
       app.dock.setIcon(path.join(process.env.APP_ROOT!, 'build', 'icon.png'))
     }
-    protocol.registerFileProtocol('pdfview', (request, callback) => {
+    protocol.registerFileProtocol('pdfview', async (request, callback) => {
       try {
         const url = new URL(request.url)
         const targetPath = url.searchParams.get('path')
-        if (!targetPath) {
+        if (url.hostname !== 'local' || !targetPath || !await allowedFile(targetPath)) {
           callback({ error: -6 })
           return
         }
