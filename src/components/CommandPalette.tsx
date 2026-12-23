@@ -178,7 +178,7 @@ export default function CommandPalette({
         <footer className="cmd-foot">
           <span>↑↓ 选择</span>
           <span>Enter 执行</span>
-          <span className="cmd-foot-brand">GZH Workbench</span>
+          <span className="cmd-foot-brand">工具箱</span>
         </footer>
       </div>
     </div>

@@ -86,7 +86,7 @@ export default function ToolRail({
       <div className="rail-brand">
         {!collapsed && <>
           <span className="rail-mark"><Layers size={22} /></span>
-          <span className="rail-name">GZH 工具箱</span>
+          <span className="rail-name">工具箱</span>
         </>}
         <button
           className="rail-collapse" onClick={collapsed ? onExpand : onCollapse}

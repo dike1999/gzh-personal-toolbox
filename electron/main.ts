@@ -48,7 +48,7 @@ registerWorkspace(() => win)
 
 function createWindow() {
   win = new BrowserWindow({
-    title: 'GZH · 个人工具箱',
+    title: '工具箱',
     icon: path.join(process.env.APP_ROOT, 'build', 'icon.png'),
     width: 1180,
     height: 820,
