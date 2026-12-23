@@ -97,6 +97,7 @@ export interface DiffSpan {
 export interface OverlayMark {
   box: Box
   kind: OverlayKind
+  isFilled?: boolean
 }
 
 export interface DiffItem {

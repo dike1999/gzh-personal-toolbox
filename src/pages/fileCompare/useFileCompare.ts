@@ -2,10 +2,18 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import type { PdfFileInfo } from '../../shared/types'
 import { compareDocuments } from './lib/align'
 import { extractDocument } from './lib/extract'
+import {
+  applyRoleOverrides,
+  countDiffsByPage,
+  filterDiffs,
+  filterSuppressedDiffs,
+  isFixedSymbolDiff,
+  type DiffFilter,
+} from './lib/report'
 import type { CompareResult, DiffItem } from './types'
 
 export type CompareLayout = 'split' | 'stacked'
-export type DiffFilter = 'all' | 'filled' | 'fixed' | 'exact' | 'pending'
+export type { DiffFilter } from './lib/report'
 
 export interface SourceDoc {
   path: string
@@ -35,11 +43,19 @@ export interface FileCompareModel {
   focusToken: number
   visibleDiffs: DiffItem[]
   selectedDiff: DiffItem | null
+  reportedDiffs: DiffItem[]
+  pageDiffCounts: number[]
   filledCount: number
   fixedCount: number
   exactCount: number
   ocrCount: number
   pendingOcrCount: number
+  suppressFixedSymbolDiffs: boolean
+  suppressScope: 'remember' | 'session'
+  revealSuppressed: boolean
+  roleOverrides: ReadonlyMap<string, boolean>
+  fixedSymbolCount: number
+  suppressedCount: number
   reviewedIds: ReadonlySet<string>
   highlightedCount: number
   pickFile: (side: 'A' | 'B') => Promise<void>
@@ -49,6 +65,10 @@ export interface FileCompareModel {
   reset: () => void
   setLayout: (layout: CompareLayout) => void
   setFilter: (filter: DiffFilter) => void
+  setSuppressFixedSymbolDiffs: (next: boolean) => void
+  setSuppressScope: (scope: 'remember' | 'session') => void
+  setRevealSuppressed: (next: boolean) => void
+  toggleRole: (id: string) => void
   toggleReviewed: (id: string) => void
   setZoom: (zoom: number) => void
   setPage: (page: number) => void
@@ -56,12 +76,21 @@ export interface FileCompareModel {
 }
 
 const LAYOUT_KEY = 'toolbox.compareLayout'
+const SUPPRESS_FIXED_SYMBOL_KEY = 'toolbox.compareSuppressFixedSymbol'
 
 function initialLayout(): CompareLayout {
   try {
     return localStorage.getItem(LAYOUT_KEY) === 'stacked' ? 'stacked' : 'split'
   } catch {
     return 'split'
+  }
+}
+
+function initialSuppressFixedSymbol(): boolean {
+  try {
+    return localStorage.getItem(SUPPRESS_FIXED_SYMBOL_KEY) === '1'
+  } catch {
+    return false
   }
 }
 
@@ -88,6 +117,10 @@ export function useFileCompare(): FileCompareModel {
   const [layout, setLayoutState] = useState<CompareLayout>(initialLayout)
   const [filter, setFilterState] = useState<DiffFilter>('all')
   const [reviewedIds, setReviewedIds] = useState<Set<string>>(() => new Set())
+  const [suppressFixedSymbolDiffs, setSuppressFixedSymbolState] = useState(initialSuppressFixedSymbol)
+  const [suppressScope, setSuppressScopeState] = useState<'remember' | 'session'>('remember')
+  const [revealSuppressed, setRevealSuppressedState] = useState(false)
+  const [roleOverrides, setRoleOverrides] = useState<Map<string, boolean>>(() => new Map())
   const [zoom, setZoomState] = useState(100)
   const [page, setPageState] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -102,6 +135,8 @@ export function useFileCompare(): FileCompareModel {
     setResult(null)
     setSelectedId(null)
     setReviewedIds(new Set())
+    setRoleOverrides(new Map())
+    setRevealSuppressedState(false)
     setFilterState('all')
     setPageState(1)
     setProgress({ phase: 'read', label: '读取并解析两份文件', done: 0, total: 1 })
@@ -125,7 +160,10 @@ export function useFileCompare(): FileCompareModel {
       const nextResult = compareDocuments(docA, docB)
       if (!current()) return
       setResult(nextResult)
-      const first = nextResult.diffs[0]
+      const reportable = suppressFixedSymbolDiffs
+        ? filterSuppressedDiffs(nextResult.diffs)
+        : nextResult.diffs
+      const first = reportable[0]
       if (first) {
         setSelectedId(first.id)
         setPageState(first.page)
@@ -139,7 +177,7 @@ export function useFileCompare(): FileCompareModel {
         setProgress(null)
       }
     }
-  }, [])
+  }, [suppressFixedSymbolDiffs])
 
   const pickFile = useCallback(async (side: 'A' | 'B') => {
     if (running) return
@@ -167,6 +205,8 @@ export function useFileCompare(): FileCompareModel {
           setResult(null)
           setSelectedId(null)
           setReviewedIds(new Set())
+          setRoleOverrides(new Map())
+          setRevealSuppressedState(false)
           setPageState(1)
         }
       } else {
@@ -184,6 +224,8 @@ export function useFileCompare(): FileCompareModel {
           setResult(null)
           setSelectedId(null)
           setReviewedIds(new Set())
+          setRoleOverrides(new Map())
+          setRevealSuppressedState(false)
           setPageState(1)
         }
       }
@@ -237,12 +279,16 @@ export function useFileCompare(): FileCompareModel {
       setResult(null)
       setSelectedId(null)
       setReviewedIds(new Set())
+      setRoleOverrides(new Map())
+      setRevealSuppressedState(false)
     } else if (fileB) {
       setFileA(fileB)
       setFileB(null)
       setResult(null)
       setSelectedId(null)
       setReviewedIds(new Set())
+      setRoleOverrides(new Map())
+      setRevealSuppressedState(false)
     }
   }, [fileA, fileB, running, runCompare])
 
@@ -261,6 +307,8 @@ export function useFileCompare(): FileCompareModel {
     setError('')
     setFilterState('all')
     setReviewedIds(new Set())
+    setRoleOverrides(new Map())
+    setRevealSuppressedState(false)
     setPageState(1)
     setSelectedId(null)
   }, [])
@@ -285,17 +333,95 @@ export function useFileCompare(): FileCompareModel {
     setZoomState(Math.max(60, Math.min(240, Math.round(next))))
   }, [])
 
+  const effectiveDiffs = useMemo(() => {
+    if (!result) return []
+    return applyRoleOverrides(result.diffs, roleOverrides)
+  }, [result, roleOverrides])
+
+  const reportedDiffs = useMemo(() => {
+    if (!result) return []
+    if (!suppressFixedSymbolDiffs || revealSuppressed) return effectiveDiffs
+    return filterSuppressedDiffs(effectiveDiffs)
+  }, [result, effectiveDiffs, suppressFixedSymbolDiffs, revealSuppressed])
+
   const setFilter = useCallback((next: DiffFilter) => {
     setFilterState(next)
-    if (next !== 'pending' || !result) return
-    const pending = result.diffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id))
-    if (pending.length && !pending.some((diff) => diff.id === selectedId)) {
-      const first = pending[0]
+    if (!result) return
+    const nextVisible = filterDiffs(next, reportedDiffs, reviewedIds)
+    if (selectedId && nextVisible.some((diff) => diff.id === selectedId)) return
+    const first = nextVisible[0]
+    if (first) {
       setSelectedId(first.id)
       setPageState(first.page)
       setFocusToken((value) => value + 1)
+    } else {
+      setSelectedId(null)
     }
-  }, [result, reviewedIds, selectedId])
+  }, [result, reportedDiffs, reviewedIds, selectedId])
+
+  const setSuppressFixedSymbolDiffs = useCallback((next: boolean) => {
+    setSuppressFixedSymbolState(next)
+    setRevealSuppressedState(false)
+    if (suppressScope === 'remember') {
+      try {
+        localStorage.setItem(SUPPRESS_FIXED_SYMBOL_KEY, next ? '1' : '0')
+      } catch {
+        // 仅记忆偏好，不影响本次比对。
+      }
+    }
+    if (!result) return
+    const nextDiffs = next ? filterSuppressedDiffs(effectiveDiffs) : effectiveDiffs
+    const nextVisible = filterDiffs(filter, nextDiffs, reviewedIds)
+    if (selectedId && nextVisible.some((diff) => diff.id === selectedId)) return
+    const firstVisible = nextVisible[0]
+    if (firstVisible) {
+      setSelectedId(firstVisible.id)
+      setPageState(firstVisible.page)
+      setFocusToken((value) => value + 1)
+    } else {
+      setSelectedId(null)
+    }
+  }, [effectiveDiffs, filter, result, reviewedIds, selectedId, suppressScope])
+
+  const setSuppressScope = useCallback((scope: 'remember' | 'session') => {
+    setSuppressScopeState(scope)
+    if (scope !== 'remember') return
+    try {
+      localStorage.setItem(SUPPRESS_FIXED_SYMBOL_KEY, suppressFixedSymbolDiffs ? '1' : '0')
+    } catch {
+      // 仅记忆偏好，不影响本次比对。
+    }
+  }, [suppressFixedSymbolDiffs])
+
+  const setRevealSuppressed = useCallback((next: boolean) => {
+    setRevealSuppressedState(next && suppressFixedSymbolDiffs)
+  }, [suppressFixedSymbolDiffs])
+
+  const toggleRole = useCallback((id: string) => {
+    if (!result) return
+    const target = effectiveDiffs.find((diff) => diff.id === id)
+    const original = result.diffs.find((diff) => diff.id === id)
+    if (!target || !original) return
+    const nextValue = !target.isFilled
+    const next = new Map(roleOverrides)
+    if (original.isFilled === nextValue) next.delete(id)
+    else next.set(id, nextValue)
+    setRoleOverrides(next)
+    const nextDiffs = applyRoleOverrides(result.diffs, next)
+    const nextReported = suppressFixedSymbolDiffs && !revealSuppressed
+      ? filterSuppressedDiffs(nextDiffs)
+      : nextDiffs
+    const nextVisible = filterDiffs(filter, nextReported, reviewedIds)
+    if (selectedId && nextVisible.some((diff) => diff.id === selectedId)) return
+    const first = nextVisible[0]
+    if (first) {
+      setSelectedId(first.id)
+      setPageState(first.page)
+      setFocusToken((value) => value + 1)
+    } else {
+      setSelectedId(null)
+    }
+  }, [effectiveDiffs, filter, result, revealSuppressed, reviewedIds, roleOverrides, selectedId, suppressFixedSymbolDiffs])
 
   const toggleReviewed = useCallback((id: string) => {
     const adding = !reviewedIds.has(id)
@@ -303,43 +429,49 @@ export function useFileCompare(): FileCompareModel {
     if (adding) next.add(id)
     else next.delete(id)
     setReviewedIds(next)
-    if (!adding || filter !== 'pending' || !result) return
-    const nextItem = result.diffs.find((diff) => diff.hasOcr && !next.has(diff.id))
-    if (!nextItem) return
-    setSelectedId(nextItem.id)
-    setPageState(nextItem.page)
-    setFocusToken((value) => value + 1)
-  }, [filter, result, reviewedIds])
+    if (!result) return
+    const nextVisible = filterDiffs(filter, reportedDiffs, next)
+    if (selectedId && nextVisible.some((diff) => diff.id === selectedId)) return
+    const first = nextVisible[0]
+    if (first) {
+      setSelectedId(first.id)
+      setPageState(first.page)
+      setFocusToken((value) => value + 1)
+    } else {
+      setSelectedId(null)
+    }
+  }, [filter, result, reportedDiffs, reviewedIds, selectedId])
 
   const selectDiff = useCallback((id: string) => {
-    const item = result?.diffs.find((diff) => diff.id === id)
+    const item = reportedDiffs.find((diff) => diff.id === id)
     if (!item) return
     setSelectedId(id)
     setPageState(item.page)
     setFocusToken((value) => value + 1)
-  }, [result])
+  }, [reportedDiffs])
 
   const visibleDiffs = useMemo(() => {
     if (!result) return []
-    if (filter === 'all') return result.diffs
-    if (filter === 'exact') return result.diffs.filter((diff) => !diff.hasOcr)
-    if (filter === 'pending') return result.diffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id))
-    return result.diffs.filter((diff) => (filter === 'filled' ? diff.isFilled : !diff.isFilled))
-  }, [filter, result, reviewedIds])
+    return filterDiffs(filter, reportedDiffs, reviewedIds)
+  }, [filter, result, reportedDiffs, reviewedIds])
 
   const selectedDiff = useMemo(
-    () => result?.diffs.find((diff) => diff.id === selectedId) ?? null,
-    [result, selectedId],
+    () => reportedDiffs.find((diff) => diff.id === selectedId) ?? null,
+    [reportedDiffs, selectedId],
   )
 
-  const filledCount = result ? result.diffs.filter((diff) => diff.isFilled).length : 0
-  const fixedCount = result ? result.diffs.length - filledCount : 0
-  const exactCount = result ? result.diffs.filter((diff) => !diff.hasOcr).length : 0
-  const ocrCount = result ? result.diffs.filter((diff) => diff.hasOcr).length : 0
-  const pendingOcrCount = result
-    ? result.diffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id)).length
-    : 0
-  const highlightedCount = result ? result.diffs.filter((diff) => diff.highlighted).length : 0
+  const pageDiffCounts = useMemo(() => {
+    return countDiffsByPage(reportedDiffs, result?.pageCount ?? 0)
+  }, [reportedDiffs, result?.pageCount])
+
+  const filledCount = reportedDiffs.filter((diff) => diff.isFilled).length
+  const fixedCount = reportedDiffs.length - filledCount
+  const exactCount = reportedDiffs.filter((diff) => !diff.hasOcr).length
+  const ocrCount = reportedDiffs.filter((diff) => diff.hasOcr).length
+  const pendingOcrCount = reportedDiffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id)).length
+  const highlightedCount = reportedDiffs.filter((diff) => diff.highlighted).length
+  const fixedSymbolCount = result ? effectiveDiffs.filter(isFixedSymbolDiff).length : 0
+  const suppressedCount = suppressFixedSymbolDiffs ? fixedSymbolCount : 0
 
   return {
     fileA,
@@ -356,11 +488,19 @@ export function useFileCompare(): FileCompareModel {
     focusToken,
     visibleDiffs,
     selectedDiff,
+    reportedDiffs,
+    pageDiffCounts,
     filledCount,
     fixedCount,
     exactCount,
     ocrCount,
     pendingOcrCount,
+    suppressFixedSymbolDiffs,
+    suppressScope,
+    revealSuppressed,
+    roleOverrides,
+    fixedSymbolCount,
+    suppressedCount,
     reviewedIds,
     highlightedCount,
     pickFile,
@@ -370,6 +510,10 @@ export function useFileCompare(): FileCompareModel {
     reset,
     setLayout,
     setFilter,
+    setSuppressFixedSymbolDiffs,
+    setSuppressScope,
+    setRevealSuppressed,
+    toggleRole,
     toggleReviewed,
     setZoom,
     setPage,

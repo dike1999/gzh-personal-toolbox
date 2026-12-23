@@ -11,9 +11,32 @@ export default function CompareToolbar({ model }: { model: FileCompareModel }) {
   const progress = model.progress
   const determinate = Boolean(progress && progress.total > 1)
   const ratio = progress ? (determinate ? Math.min(1, progress.done / progress.total) : 1) : 0
-  const subtitle = result && model.ocrCount > 0
+  const reportedCount = model.reportedDiffs.length
+  const baseSubtitle = result && model.ocrCount > 0
     ? `精确文本 ${model.exactCount} 项 · 图片识别 ${model.ocrCount} 项，待复核 ${model.pendingOcrCount} 项`
     : '两份 PDF 逐字段核对，字符级定位差异'
+  const subtitle = result && model.suppressedCount > 0
+    ? `${baseSubtitle} · ${model.revealSuppressed ? '临时显示' : '已隐藏'} ${model.suppressedCount} 项`
+    : baseSubtitle
+  const chipText = reportedCount
+    ? model.ocrCount > 0
+      ? `发现 ${reportedCount} 项 · 待复核 ${model.pendingOcrCount}`
+      : `发现 ${reportedCount} 项差异`
+    : model.suppressedCount > 0
+      ? `已忽略 ${model.suppressedCount} 项`
+      : '内容一致'
+  const chipTitleParts: string[] = []
+  if (reportedCount && model.ocrCount > 0) {
+    chipTitleParts.push(`精确文本 ${model.exactCount} 项；图片识别 ${model.ocrCount} 项，其中待复核 ${model.pendingOcrCount} 项`)
+  }
+  if (model.suppressedCount > 0) {
+    chipTitleParts.push(
+      model.revealSuppressed
+        ? `临时显示 ${model.suppressedCount} 项已隐藏的表单固定空格/符号差异`
+        : `已忽略 ${model.suppressedCount} 项表单固定空格/符号差异`,
+    )
+  }
+  const chipTitle = chipTitleParts.length ? chipTitleParts.join('；') : undefined
 
   return (
     <header className="cmp-toolbar">
@@ -25,18 +48,10 @@ export default function CompareToolbar({ model }: { model: FileCompareModel }) {
         <div className="cmp-toolbar-actions">
           {result && (
             <span
-              className={`cmp-result-chip${result.diffs.length ? ' is-diff' : ' is-ok'}`}
-              title={
-                result.diffs.length && model.ocrCount > 0
-                  ? `精确文本 ${model.exactCount} 项；图片识别 ${model.ocrCount} 项，其中待复核 ${model.pendingOcrCount} 项`
-                  : undefined
-              }
+              className={`cmp-result-chip${reportedCount || model.suppressedCount ? ' is-diff' : ' is-ok'}`}
+              title={chipTitle}
             >
-              {result.diffs.length
-                ? model.ocrCount > 0
-                  ? `发现 ${result.diffs.length} 项 · 待复核 ${model.pendingOcrCount}`
-                  : `发现 ${result.diffs.length} 项差异`
-                : '内容一致'}
+              {chipText}
             </span>
           )}
           <button className="cmp-btn cmp-btn-primary" onClick={model.pickPair} disabled={model.running}>

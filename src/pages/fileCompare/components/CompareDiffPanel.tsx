@@ -1,9 +1,11 @@
 import { Check, ChevronDown, ChevronUp } from 'lucide-react'
 import { useState } from 'react'
+import { isFixedSymbolDiff } from '../lib/report'
 import type { DiffItem, DiffType } from '../types'
 import type { FileCompareModel } from '../useFileCompare'
 import CompareDiffContent from './CompareDiffContent'
 import './CompareDiffPanel.css'
+import './CompareDiffRows.css'
 
 const TYPE_CLASS: Record<DiffType, string> = {
   漏填: 'missing',
@@ -14,7 +16,7 @@ const TYPE_CLASS: Record<DiffType, string> = {
 }
 
 function orderOf(model: FileCompareModel, item: DiffItem): number {
-  const index = model.result?.diffs.findIndex((diff) => diff.id === item.id) ?? -1
+  const index = model.reportedDiffs.findIndex((diff) => diff.id === item.id)
   return index + 1
 }
 
@@ -22,7 +24,7 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
   const [collapsed, setCollapsed] = useState(false)
   const result = model.result
   if (!result) return null
-  const total = result.diffs.length
+  const total = model.reportedDiffs.length
   const visible = model.visibleDiffs
 
   return (
@@ -30,26 +32,62 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
       <header className="cmp-diff-head">
         <div className="cmp-diff-title">
           <strong>差异清单</strong>
-          <span className="cmp-diff-summary">共 {total} 项</span>
-          <span className="cmp-diff-stat is-filled">填写内容 {model.filledCount}</span>
-          <span className="cmp-diff-stat">表单固定 {model.fixedCount}</span>
+          <span className="cmp-diff-stat is-filled" title="填写内容：浅蓝底行">填写内容 {model.filledCount}</span>
+          <span className="cmp-diff-stat is-fixed" title="表单固定：浅灰底行">表单固定 {model.fixedCount}</span>
           {model.highlightedCount > 0 && (
             <span className="cmp-diff-stat is-highlight">标黄重点 {model.highlightedCount}</span>
+          )}
+          {model.suppressedCount > 0 && (
+            <>
+              <span className="cmp-diff-stat is-ignored">已隐藏 {model.suppressedCount} 项符号差异</span>
+              <button
+                type="button"
+                className="cmp-reveal-btn"
+                onClick={() => model.setRevealSuppressed(!model.revealSuppressed)}
+              >
+                {model.revealSuppressed ? '收起已隐藏' : '查看已隐藏'}
+              </button>
+            </>
           )}
           {result.ocrRegions > 0 && (
             <span
               className="cmp-diff-note"
-              title="图片字段由本地 OCR 识别，英文空格与标点可能存在识别误差；双边均为图片识别的字段忽略纯空格差异，其余差异请对照原图复核"
+              title={`本地 OCR 识别 ${result.ocrRegions} 行图片文字；图片识别差异 ${model.ocrCount} 项，其中待复核 ${model.pendingOcrCount} 项；双边均为图片识别的字段忽略纯空格差异`}
             >
-              本地 OCR {result.ocrRegions} 行
-              {model.ocrCount > 0
-                ? ` · 图片识别 ${model.ocrCount} 项（待复核 ${model.pendingOcrCount}）`
-                : ''}
-              （双边图片字段忽略纯空格）
+              OCR {result.ocrRegions}
             </span>
           )}
         </div>
         <div className="cmp-diff-tools">
+          {model.fixedSymbolCount > 0 && (
+            <div className="cmp-suppress-group">
+              <label
+                className={`cmp-suppress-toggle${model.suppressFixedSymbolDiffs ? ' is-active' : ''}`}
+                title="开启后，表单固定内容中的空格/符号差异不列入差异清单，也不在页面标记"
+              >
+                <input
+                  type="checkbox"
+                  checked={model.suppressFixedSymbolDiffs}
+                  onChange={(event) => model.setSuppressFixedSymbolDiffs(event.target.checked)}
+                />
+                <span>不报固定符号差异</span>
+                <em>{model.fixedSymbolCount}</em>
+              </label>
+              <button
+                type="button"
+                className={`cmp-scope-toggle${model.suppressScope === 'session' ? ' is-session' : ''}`}
+                aria-pressed={model.suppressScope === 'remember'}
+                title={
+                  model.suppressScope === 'remember'
+                    ? '当前会记住选择；点击改为仅本次生效'
+                    : '当前仅本次生效；点击改为记住'
+                }
+                onClick={() => model.setSuppressScope(model.suppressScope === 'remember' ? 'session' : 'remember')}
+              >
+                {model.suppressScope === 'remember' ? '记住' : '仅本次'}
+              </button>
+            </div>
+          )}
           <div className="segmented cmp-diff-filter" role="group" aria-label="差异筛选">
             <button
               className={model.filter === 'all' ? 'is-active' : ''}
@@ -121,7 +159,9 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                 <tr className="cmp-diff-empty-row">
                   <td colSpan={7}>
                     {total === 0
-                      ? '内容一致，未发现差异项'
+                      ? model.suppressedCount > 0
+                        ? `已按设置隐藏 ${model.suppressedCount} 项表单固定空格/符号差异`
+                        : '内容一致，未发现差异项'
                       : model.filter === 'pending' && model.pendingOcrCount === 0
                         ? '图片识别差异已全部核对'
                         : '当前筛选条件下没有差异项'}
@@ -131,12 +171,13 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                 visible.map((item) => {
                   const active = item.id === model.selectedId
                   const reviewed = item.hasOcr && model.reviewedIds.has(item.id)
+                  const suppressed = model.suppressFixedSymbolDiffs && model.revealSuppressed && isFixedSymbolDiff(item)
                   return (
                     <tr
                       key={item.id}
                       tabIndex={0}
                       aria-selected={active}
-                      className={`cmp-diff-row${active ? ' is-active' : ''}${item.isFilled ? ' is-filled' : ''}${reviewed ? ' is-reviewed' : ''}`}
+                      className={`cmp-diff-row${active ? ' is-active' : ''}${item.isFilled ? ' is-filled' : ' is-fixed'}${reviewed ? ' is-reviewed' : ''}${suppressed ? ' is-suppressed' : ''}`}
                       onClick={() => model.selectDiff(item.id)}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter' || event.key === ' ') {
@@ -154,9 +195,22 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                         <span className={`cmp-type is-${TYPE_CLASS[item.type]}`}>{item.type}</span>
                       </td>
                       <td className="cmp-col-priority">
-                        <span className={`cmp-priority${item.isFilled ? ' is-filled' : ''}`}>
+                        <span className={`cmp-priority${item.isFilled ? ' is-filled' : ' is-fixed'}`}>
                           {item.isFilled ? '填写内容' : '表单固定'}
                         </span>
+                        <button
+                          type="button"
+                          className={`cmp-role-btn${model.roleOverrides.has(item.id) ? ' is-overridden' : ''}`}
+                          title={item.isFilled ? '人工校正为表单固定' : '人工校正为填写内容'}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            model.toggleRole(item.id)
+                          }}
+                          onKeyDown={(event) => event.stopPropagation()}
+                        >
+                          {item.isFilled ? '改为固定' : '改为填写'}
+                        </button>
+                        {suppressed && <span className="cmp-badge is-suppressed">已隐藏</span>}
                         {item.hasOcr && (
                           <div className="cmp-ocr-actions">
                             <span

@@ -3,6 +3,13 @@ import assert from 'node:assert/strict'
 import { compareCharText } from '../src/pages/fileCompare/lib/diff.ts'
 import { buildPageFields } from '../src/pages/fileCompare/lib/fields.ts'
 import { compareDocuments } from '../src/pages/fileCompare/lib/align.ts'
+import {
+  applyRoleOverrides,
+  countDiffsByPage,
+  filterDiffs,
+  filterSuppressedDiffs,
+  isFixedSymbolDiff,
+} from '../src/pages/fileCompare/lib/report.ts'
 
 const meta = {
   id: 'p1-field',
@@ -45,6 +52,66 @@ function docData(runs) {
 function charsOf(text) {
   return Array.from(text).map((ch) => ({ ch, box: { x0: 0, y0: 0, x1: 1, y1: 1 } }))
 }
+
+function makeDiff(id, { isFilled = true, type = '文字不符', hasOcr = false, page = 1 } = {}) {
+  return {
+    id,
+    page,
+    location: id,
+    type,
+    isFilled,
+    highlighted: false,
+    hasOcr,
+    aText: '',
+    bText: '',
+    aSpans: [],
+    bSpans: [],
+    reason: '',
+    marksA: [],
+    marksB: [],
+    orderY: 0,
+    orderX: 0,
+  }
+}
+
+test('固定内容符号差异识别与过滤', () => {
+  const fixedSymbol = makeDiff('fixed-symbol', { isFilled: false, type: '空格符号不符' })
+  const filledSymbol = makeDiff('filled-symbol', { isFilled: true, type: '空格符号不符' })
+  const fixedText = makeDiff('fixed-text', { isFilled: false, type: '文字不符' })
+  assert.equal(isFixedSymbolDiff(fixedSymbol), true)
+  assert.equal(isFixedSymbolDiff(filledSymbol), false)
+  assert.equal(isFixedSymbolDiff(fixedText), false)
+  assert.deepEqual(
+    filterSuppressedDiffs([fixedSymbol, filledSymbol, fixedText]).map((diff) => diff.id),
+    ['filled-symbol', 'fixed-text'],
+  )
+})
+
+test('筛选支持全部、填写、表单固定、精确与待复核', () => {
+  const diffs = [
+    makeDiff('filled'),
+    makeDiff('fixed', { isFilled: false }),
+    makeDiff('ocr', { hasOcr: true }),
+  ]
+  const reviewed = new Set(['ocr'])
+  assert.deepEqual(filterDiffs('all', diffs, reviewed).map((diff) => diff.id), ['filled', 'fixed', 'ocr'])
+  assert.deepEqual(filterDiffs('filled', diffs, reviewed).map((diff) => diff.id), ['filled', 'ocr'])
+  assert.deepEqual(filterDiffs('fixed', diffs, reviewed).map((diff) => diff.id), ['fixed'])
+  assert.deepEqual(filterDiffs('exact', diffs, reviewed).map((diff) => diff.id), ['filled', 'fixed'])
+  assert.deepEqual(filterDiffs('pending', diffs, reviewed).map((diff) => diff.id), [])
+})
+
+test('角色校正与页码统计', () => {
+  const diffs = [makeDiff('a', { page: 1 }), makeDiff('b', { isFilled: false, page: 2 })]
+  const applied = applyRoleOverrides(diffs, new Map([['a', false]]))
+  assert.equal(applied[0].isFilled, false)
+  assert.equal(applied[1], diffs[1])
+  assert.deepEqual(countDiffsByPage(applied, 3), [1, 1, 0])
+  assert.deepEqual(
+    applyRoleOverrides(diffs, new Map([['b', false]])).map((diff) => diff.isFilled),
+    [true, false],
+  )
+})
 
 test('文本层严格区分标点与漏字', () => {
   const punct = compareCharText(charsOf('10'), charsOf('10.'), meta)

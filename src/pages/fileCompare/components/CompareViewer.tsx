@@ -9,10 +9,14 @@ const FALLBACK_SIZE = { width: 595, height: 842 }
 export default function CompareViewer({ model }: { model: FileCompareModel }) {
   const { result, page, layout } = model
   const pageCount = result?.pageCount ?? 0
-  const currentDiffs = result?.diffs.filter((diff) => diff.page === page) ?? []
+  const currentDiffs = model.reportedDiffs.filter((diff) => diff.page === page)
   const selected = model.selectedDiff && model.selectedDiff.page === page ? model.selectedDiff : null
-  const baseMarksA = currentDiffs.filter((diff) => diff.id !== selected?.id).flatMap((diff) => diff.marksA)
-  const baseMarksB = currentDiffs.filter((diff) => diff.id !== selected?.id).flatMap((diff) => diff.marksB)
+  const withPriority = (diffs: typeof currentDiffs, side: 'A' | 'B') =>
+    diffs.flatMap((diff) => (side === 'A' ? diff.marksA : diff.marksB).map((mark) => ({ ...mark, isFilled: diff.isFilled })))
+  const baseMarksA = withPriority(currentDiffs.filter((diff) => diff.id !== selected?.id), 'A')
+  const baseMarksB = withPriority(currentDiffs.filter((diff) => diff.id !== selected?.id), 'B')
+  const activeMarksA = withPriority(selected ? [selected] : [], 'A')
+  const activeMarksB = withPriority(selected ? [selected] : [], 'B')
   const sizeA = result?.pageSizesA[page - 1] ?? result?.pageSizesB[page - 1] ?? FALLBACK_SIZE
   const sizeB = result?.pageSizesB[page - 1] ?? result?.pageSizesA[page - 1] ?? FALLBACK_SIZE
   const hasFiles = Boolean(model.fileA || model.fileB)
@@ -75,7 +79,7 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
         <div className="cmp-page-chips" role="tablist" aria-label="页码">
           {Array.from({ length: pageCount }, (_, index) => {
             const pageNo = index + 1
-            const count = result.pageDiffCounts[index] ?? 0
+            const count = model.pageDiffCounts[index] ?? 0
             return (
               <button
                 key={pageNo}
@@ -140,10 +144,12 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
         <CompareLegend />
       </div>
 
-      {result.diffs.length === 0 && (
+      {model.reportedDiffs.length === 0 && (
         <div className="cmp-consistent">
           <CircleCheck size={16} />
-          两份文件内容完全一致，未发现差异
+          {model.suppressedCount > 0
+            ? `未发现需报告的差异，已忽略 ${model.suppressedCount} 项表单固定空格/符号差异`
+            : '两份文件内容完全一致，未发现差异'}
         </div>
       )}
 
@@ -158,8 +164,9 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
           pageSize={sizeA}
           highlights={result.highlightsA[page - 1] ?? []}
           marks={baseMarksA}
-          activeMarks={selected?.marksA ?? []}
+          activeMarks={activeMarksA}
           selectedRect={selected?.rectA}
+          selectedFilled={selected?.isFilled}
           selectedId={model.selectedId}
           focusToken={model.focusToken}
           zoom={model.zoom}
@@ -174,8 +181,9 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
           pageSize={sizeB}
           highlights={result.highlightsB[page - 1] ?? []}
           marks={baseMarksB}
-          activeMarks={selected?.marksB ?? []}
+          activeMarks={activeMarksB}
           selectedRect={selected?.rectB}
+          selectedFilled={selected?.isFilled}
           selectedId={model.selectedId}
           focusToken={model.focusToken}
           zoom={model.zoom}

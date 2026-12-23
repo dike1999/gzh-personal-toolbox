@@ -62,6 +62,29 @@
   color: var(--color-muted);
 }
 
+.cmp-pane-priority {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.cmp-pane-priority.is-filled {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.cmp-pane-priority.is-fixed {
+  background: color-mix(in oklab, #64748b 12%, var(--color-paper-3));
+  color: #475569;
+}
+
+:root[data-theme='dark'] .cmp-pane-priority.is-fixed {
+  color: #cbd5e1;
+}
+
 .cmp-pane-scroll {
   flex: 1;
   min-height: 0;
@@ -122,6 +145,10 @@
   border-radius: 1px;
   pointer-events: none;
   box-sizing: border-box;
+}
+
+.cmp-mark.is-fixed {
+  opacity: 0.68;
 }
 
 .cmp-mark.is-removed {
@@ -186,24 +213,37 @@
   background: rgba(22, 163, 74, 0.25);
 }
 
+.cmp-mark.is-fixed.is-active {
+  opacity: 1;
+}
+
 .cmp-field-focus {
+  --cmp-focus-color: var(--color-accent);
   position: absolute;
   z-index: 4;
-  border: 2px dashed var(--color-accent);
+  border: 2px dashed var(--cmp-focus-color);
   border-radius: 4px;
-  background: color-mix(in oklab, var(--color-accent) 7%, transparent);
+  background: color-mix(in oklab, var(--cmp-focus-color) 8%, transparent);
   pointer-events: none;
   animation: cmp-focus-pulse 900ms var(--ease-out) 1;
+}
+
+.cmp-field-focus.is-fixed {
+  --cmp-focus-color: #64748b;
+}
+
+:root[data-theme='dark'] .cmp-field-focus.is-fixed {
+  --cmp-focus-color: #cbd5e1;
 }
 
 @keyframes cmp-focus-pulse {
   0% {
     opacity: 0.3;
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-accent) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--cmp-focus-color) 45%, transparent);
   }
   45% {
     opacity: 1;
-    box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-accent) 18%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--cmp-focus-color) 18%, transparent);
   }
   100% {
     opacity: 1;

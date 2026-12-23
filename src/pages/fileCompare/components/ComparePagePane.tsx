@@ -26,6 +26,7 @@ interface ComparePagePaneProps {
   marks: OverlayMark[]
   activeMarks: OverlayMark[]
   selectedRect?: Box
+  selectedFilled?: boolean
   selectedId: string | null
   focusToken: number
   zoom: number
@@ -54,6 +55,7 @@ export default function ComparePagePane({
   marks,
   activeMarks,
   selectedRect,
+  selectedFilled,
   selectedId,
   focusToken,
   zoom,
@@ -167,6 +169,11 @@ export default function ComparePagePane({
         <span className="cmp-pane-badge">{side}</span>
         <span className="cmp-pane-label">{label}</span>
         <span className="cmp-pane-name" title={fileName}>{fileName}</span>
+        {selectedFilled !== undefined && (
+          <span className={`cmp-pane-priority${selectedFilled ? ' is-filled' : ' is-fixed'}`}>
+            {selectedFilled ? '填写内容' : '表单固定'}
+          </span>
+        )}
         <span className="cmp-pane-page">
           {missingPage ? `共 ${pageCount} 页` : `第 ${pageNumber} / ${Math.max(pageCount, 1)} 页`}
         </span>
@@ -191,21 +198,21 @@ export default function ComparePagePane({
             {marks.map((mark, index) => (
               <span
                 key={`mk-${index}`}
-                className={`cmp-mark is-${mark.kind}`}
+                className={`cmp-mark is-${mark.kind}${mark.isFilled === true ? ' is-filled' : mark.isFilled === false ? ' is-fixed' : ''}`}
                 style={percentStyle(mark.box, pageSize)}
               />
             ))}
             {activeMarks.map((mark, index) => (
               <span
                 key={`am-${index}`}
-                className={`cmp-mark is-${mark.kind} is-active`}
+                className={`cmp-mark is-${mark.kind}${mark.isFilled === true ? ' is-filled' : mark.isFilled === false ? ' is-fixed' : ''} is-active`}
                 style={percentStyle(mark.box, pageSize)}
               />
             ))}
             {selectedRect && (
               <span
                 key={`focus-${selectedId ?? ''}-${focusToken}`}
-                className="cmp-field-focus"
+                className={`cmp-field-focus${selectedFilled === true ? ' is-filled' : selectedFilled === false ? ' is-fixed' : ''}`}
                 style={percentStyle(selectedRect, pageSize)}
               />
             )}
