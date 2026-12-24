@@ -107,7 +107,8 @@ interface ScrollPosition {
 
 function mapScrollPosition(source: HTMLDivElement, target: HTMLDivElement): ScrollPosition {
   const sourceRect = source.getBoundingClientRect()
-  const markerY = sourceRect.top + Math.min(24, source.clientHeight * 0.2)
+  const markerOffset = Math.min(24, source.clientHeight * 0.2)
+  const markerY = sourceRect.top + markerOffset
   const sourceSheets = Array.from(source.querySelectorAll<HTMLElement>('.cmp-sheet[data-pair-page]'))
   let sourceSheet: HTMLElement | undefined
   let sourceDistance = Number.POSITIVE_INFINITY
@@ -129,13 +130,13 @@ function mapScrollPosition(source: HTMLDivElement, target: HTMLDivElement): Scro
     const sourcePage = Number(sourceSheet.dataset.pairPage) || 1
     const sourceSheetRect = sourceSheet.getBoundingClientRect()
     const sourcePageTop = source.scrollTop + sourceSheetRect.top - sourceRect.top
-    const fraction = Math.max(0, Math.min(1, (source.scrollTop - sourcePageTop) / Math.max(1, sourceSheetRect.height)))
+    const fraction = (source.scrollTop + markerOffset - sourcePageTop) / Math.max(1, sourceSheetRect.height)
     const targetSheet = target.querySelector<HTMLElement>(`.cmp-sheet[data-pair-page="${sourcePage}"]`)
     if (targetSheet) {
       const targetRect = target.getBoundingClientRect()
       const targetSheetRect = targetSheet.getBoundingClientRect()
       const targetPageTop = target.scrollTop + targetSheetRect.top - targetRect.top
-      top = targetPageTop + fraction * targetSheetRect.height
+      top = targetPageTop + fraction * targetSheetRect.height - markerOffset
     } else if (source.scrollHeight > source.clientHeight) {
       top = (source.scrollTop / (source.scrollHeight - source.clientHeight)) * Math.max(0, target.scrollHeight - target.clientHeight)
     }
