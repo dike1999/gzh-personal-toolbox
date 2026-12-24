@@ -24,7 +24,8 @@ interface PendingZoomAnchor {
 
 interface RegionSelection {
   side: 'A' | 'B'
-  page: number
+  pairPage: number
+  documentPage: number
   box: Box
 }
 
@@ -43,7 +44,7 @@ function findSheetAnchor(
   clientY: number,
   requireInside: boolean,
 ): PaneAnchor | null {
-  const sheets = Array.from(scroller.querySelectorAll<HTMLElement>('.cmp-sheet[data-page]'))
+  const sheets = Array.from(scroller.querySelectorAll<HTMLElement>('.cmp-sheet[data-pair-page]'))
   let target: HTMLElement | null = null
   let bestDistance = Number.POSITIVE_INFINITY
   for (const sheet of sheets) {
@@ -70,7 +71,7 @@ function findSheetAnchor(
   if (!target) return null
   const rect = target.getBoundingClientRect()
   return {
-    page: Number(target.dataset.page) || 1,
+    page: Number(target.dataset.pairPage) || 1,
     u: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
     v: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
     clientX,
@@ -89,7 +90,7 @@ function pointerAnchor(scroller: HTMLDivElement, clientX: number, clientY: numbe
 
 function restoreAnchor(scroller: HTMLDivElement, anchor: PaneAnchor | null): void {
   if (!anchor) return
-  const sheet = scroller.querySelector<HTMLElement>(`.cmp-sheet[data-page="${anchor.page}"]`)
+  const sheet = scroller.querySelector<HTMLElement>(`.cmp-sheet[data-pair-page="${anchor.page}"]`)
   if (!sheet) return
   const rect = sheet.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0) return
@@ -97,6 +98,56 @@ function restoreAnchor(scroller: HTMLDivElement, anchor: PaneAnchor | null): voi
   const dy = rect.top + anchor.v * rect.height - anchor.clientY
   if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
   scroller.scrollBy(dx, dy)
+}
+
+interface ScrollPosition {
+  top: number
+  left: number
+}
+
+function mapScrollPosition(source: HTMLDivElement, target: HTMLDivElement): ScrollPosition {
+  const sourceRect = source.getBoundingClientRect()
+  const markerY = sourceRect.top + Math.min(24, source.clientHeight * 0.2)
+  const sourceSheets = Array.from(source.querySelectorAll<HTMLElement>('.cmp-sheet[data-pair-page]'))
+  let sourceSheet: HTMLElement | undefined
+  let sourceDistance = Number.POSITIVE_INFINITY
+  for (const sheet of sourceSheets) {
+    const rect = sheet.getBoundingClientRect()
+    if (markerY >= rect.top && markerY <= rect.bottom) {
+      sourceSheet = sheet
+      break
+    }
+    const distance = markerY < rect.top ? rect.top - markerY : markerY - rect.bottom
+    if (distance < sourceDistance) {
+      sourceDistance = distance
+      sourceSheet = sheet
+    }
+  }
+
+  let top = target.scrollTop
+  if (sourceSheet) {
+    const sourcePage = Number(sourceSheet.dataset.pairPage) || 1
+    const sourceSheetRect = sourceSheet.getBoundingClientRect()
+    const sourcePageTop = source.scrollTop + sourceSheetRect.top - sourceRect.top
+    const fraction = Math.max(0, Math.min(1, (source.scrollTop - sourcePageTop) / Math.max(1, sourceSheetRect.height)))
+    const targetSheet = target.querySelector<HTMLElement>(`.cmp-sheet[data-pair-page="${sourcePage}"]`)
+    if (targetSheet) {
+      const targetRect = target.getBoundingClientRect()
+      const targetSheetRect = targetSheet.getBoundingClientRect()
+      const targetPageTop = target.scrollTop + targetSheetRect.top - targetRect.top
+      top = targetPageTop + fraction * targetSheetRect.height
+    } else if (source.scrollHeight > source.clientHeight) {
+      top = (source.scrollTop / (source.scrollHeight - source.clientHeight)) * Math.max(0, target.scrollHeight - target.clientHeight)
+    }
+  }
+
+  const left = source.scrollWidth > source.clientWidth
+    ? (source.scrollLeft / (source.scrollWidth - source.clientWidth)) * Math.max(0, target.scrollWidth - target.clientWidth)
+    : 0
+  return {
+    top: Math.max(0, Math.min(top, Math.max(0, target.scrollHeight - target.clientHeight))),
+    left: Math.max(0, Math.min(left, Math.max(0, target.scrollWidth - target.clientWidth))),
+  }
 }
 
 export default function CompareViewer({ model }: { model: FileCompareModel }) {
@@ -162,13 +213,14 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
     if (!sourceScroller) return
     restoreAnchor(sourceScroller, pending.source)
     if (syncScroll && otherScroller) {
+      const mapped = mapScrollPosition(sourceScroller, otherScroller)
       pendingSyncRef.current = {
         target: pending.side === 'A' ? 'B' : 'A',
-        top: sourceScroller.scrollTop,
-        left: sourceScroller.scrollLeft,
+        top: mapped.top,
+        left: mapped.left,
       }
-      otherScroller.scrollTop = sourceScroller.scrollTop
-      otherScroller.scrollLeft = sourceScroller.scrollLeft
+      otherScroller.scrollTop = mapped.top
+      otherScroller.scrollLeft = mapped.left
     } else if (otherScroller) {
       restoreAnchor(otherScroller, pending.other)
     }
@@ -214,10 +266,10 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
   }, [result, showFilled])
 
   const selectionSize = selection && result
-    ? (selection.side === 'A' ? result.pageSizesA : result.pageSizesB)[selection.page - 1] ?? null
+    ? (selection.side === 'A' ? result.pageSizesA : result.pageSizesB)[selection.pairPage - 1] ?? null
     : null
   const selectionRegions = selection && result
-    ? (selection.side === 'A' ? result.fieldRegionsA : result.fieldRegionsB)[selection.page - 1] ?? []
+    ? (selection.side === 'A' ? result.fieldRegionsA : result.fieldRegionsB)[selection.pairPage - 1] ?? []
     : []
   const selectionHits = selection && selectionSize
     ? matchFieldRegions(selectionRegions, selection.box, selectionSize.width, selectionSize.height)
@@ -234,13 +286,13 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
   const applySelection = (role: 'value' | 'fixed') => {
     if (!selection || !selectionSize || !selectionHits.length) return
     model.applyCalibration(
-      makeCalibrationRegion(selection.page, selection.box, selectionSize.width, selectionSize.height, role),
+      makeCalibrationRegion(selection.documentPage, selection.box, selectionSize.width, selectionSize.height, role),
     )
     setSelection(null)
   }
 
   const updateActivePage = useCallback((scroller: HTMLDivElement) => {
-    const sheets = scroller.querySelectorAll<HTMLElement>('.cmp-sheet[data-page]')
+    const sheets = scroller.querySelectorAll<HTMLElement>('.cmp-sheet[data-pair-page]')
     if (!sheets.length) return
     const scrollerRect = scroller.getBoundingClientRect()
     const center = scrollerRect.top + scrollerRect.height / 2
@@ -251,7 +303,7 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
       const distance = Math.abs(rect.top + rect.height / 2 - center)
       if (distance < bestDistance) {
         bestDistance = distance
-        best = Number(sheet.dataset.page) || 1
+        best = Number(sheet.dataset.pairPage) || 1
       }
     })
     setActivePage(best)
@@ -272,13 +324,14 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
       if (!syncScroll) return
       const other = side === 'A' ? scrollBRef.current : scrollARef.current
       if (!other) return
+      const mapped = mapScrollPosition(source, other)
       pendingSyncRef.current = {
         target: side === 'A' ? 'B' : 'A',
-        top: source.scrollTop,
-        left: source.scrollLeft,
+        top: mapped.top,
+        left: mapped.left,
       }
-      other.scrollTop = source.scrollTop
-      other.scrollLeft = source.scrollLeft
+      other.scrollTop = mapped.top
+      other.scrollLeft = mapped.left
       window.setTimeout(() => {
         pendingSyncRef.current = null
       }, 300)
@@ -291,9 +344,10 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
     const source = scrollARef.current
     const target = scrollBRef.current
     if (!source || !target) return
-    pendingSyncRef.current = { target: 'B', top: source.scrollTop, left: source.scrollLeft }
-    target.scrollTop = source.scrollTop
-    target.scrollLeft = source.scrollLeft
+    const mapped = mapScrollPosition(source, target)
+    pendingSyncRef.current = { target: 'B', top: mapped.top, left: mapped.left }
+    target.scrollTop = mapped.top
+    target.scrollLeft = mapped.left
   }, [syncScroll])
 
   const goToPage = useCallback(
@@ -301,7 +355,7 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
       const clamped = Math.min(Math.max(pageNo, 1), Math.max(pageCount, 1))
       setActivePage(clamped)
       for (const scroller of [scrollARef.current, scrollBRef.current]) {
-        const sheet = scroller?.querySelector<HTMLElement>(`.cmp-sheet[data-page="${clamped}"]`)
+        const sheet = scroller?.querySelector<HTMLElement>(`.cmp-sheet[data-pair-page="${clamped}"]`)
         if (!scroller || !sheet) continue
         const scrollerRect = scroller.getBoundingClientRect()
         const sheetRect = sheet.getBoundingClientRect()
@@ -315,16 +369,25 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
   )
 
   if (!result && !model.running) {
+    const canCompare = Boolean(model.fileA && model.fileB)
     return (
       <div className="cmp-viewer">
         <div className="cmp-viewer-state">
           <span className="cmp-empty-icon"><FileDiff size={26} /></span>
-          <strong>{hasFiles ? '选择另一份文件后开始比对' : '选择两份 PDF 开始比对'}</strong>
+          <strong>
+            {model.cancelled ? '已取消比对' : hasFiles ? '选择另一份文件后开始比对' : '选择两份 PDF 开始比对'}
+          </strong>
           <p>
-            两份文件按页逐字段对齐，文字逐字核对；图片中无法复制的文字会在本机 OCR 识别，不上传文件。
+            {model.cancelled
+              ? '当前比对已中止，可重新开始或更换文件。'
+              : '两份文件按页逐字段对齐，文字逐字核对；图片中无法复制的文字会在本机 OCR 识别，不上传文件。'}
           </p>
-          <button className="cmp-empty-action" onClick={() => void model.pickPair()} disabled={model.running}>
-            选择两份文件
+          <button
+            className="cmp-empty-action"
+            onClick={() => model.cancelled && canCompare ? void model.rerun() : void model.pickPair()}
+            disabled={model.running}
+          >
+            {model.cancelled && canCompare ? '重新比对' : '选择两份文件'}
           </button>
           {model.error && <span className="cmp-viewer-error" role="alert">{model.error}</span>}
         </div>
@@ -459,7 +522,7 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
           <span className="cmp-calibrate-legend"><i aria-hidden="true" />浅色底 = 填写内容</span>
           {selection ? (
             <span className="cmp-calibrate-status">
-              已框选第 {selection.page} 页 · 命中 {selectionHits.length} 处
+              已框选对照第 {selection.pairPage} 页（文件 {selection.side} 第 {selection.documentPage} 页） · 命中 {selectionHits.length} 处
             </span>
           ) : (
             <span className="cmp-calibrate-hint">在页面上拖拽框选文字或选项，再设为填写内容或表单固定</span>
@@ -511,6 +574,7 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
           pageCount={result.pageCountA}
           totalPages={pageCount}
           pageSizes={result.pageSizesA}
+          pageNumbers={result.pageNumbersA}
           highlights={result.highlightsA}
           marks={marksA}
           activeMarks={activeMarksA}
@@ -525,8 +589,8 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
           scrollToSelected
           filledBoxes={filledBoxesA}
           calibrating={showFilled}
-          selection={selection?.side === 'A' ? { page: selection.page, box: selection.box } : null}
-          onSelectRegion={(page, box) => setSelection({ side: 'A', page, box })}
+          selection={selection?.side === 'A' ? { pairPage: selection.pairPage, box: selection.box } : null}
+          onSelectRegion={(pairPage, documentPage, box) => setSelection({ side: 'A', pairPage, documentPage, box })}
           onClearSelection={() => setSelection(null)}
         />
         <ComparePagePane
@@ -537,6 +601,7 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
           pageCount={result.pageCountB}
           totalPages={pageCount}
           pageSizes={result.pageSizesB}
+          pageNumbers={result.pageNumbersB}
           highlights={result.highlightsB}
           marks={marksB}
           activeMarks={activeMarksB}
@@ -551,8 +616,8 @@ export default function CompareViewer({ model }: { model: FileCompareModel }) {
           scrollToSelected={!syncScroll}
           filledBoxes={filledBoxesB}
           calibrating={showFilled}
-          selection={selection?.side === 'B' ? { page: selection.page, box: selection.box } : null}
-          onSelectRegion={(page, box) => setSelection({ side: 'B', page, box })}
+          selection={selection?.side === 'B' ? { pairPage: selection.pairPage, box: selection.box } : null}
+          onSelectRegion={(pairPage, documentPage, box) => setSelection({ side: 'B', pairPage, documentPage, box })}
           onClearSelection={() => setSelection(null)}
         />
       </div>

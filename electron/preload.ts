@@ -152,5 +152,7 @@ const workspaceApi: import('../src/shared/types').WorkspaceApi = {
     return ipcRenderer.invoke('workspace:drop', files, documents === true)
   },
   cancelLocal: (kind) => ipcRenderer.invoke('local-tools:cancel', kind),
+  setTaskFeedback: (state) => ipcRenderer.invoke('workspace:task-feedback', state),
+  notifyTaskComplete: (feedback) => ipcRenderer.invoke('workspace:task-complete', feedback),
 }
 contextBridge.exposeInMainWorld('workspaceApi', workspaceApi)

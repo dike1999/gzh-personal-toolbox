@@ -1,4 +1,5 @@
 import { useToolTask } from '../../hooks/useToolTask'
+import { useBatchSlot } from '../../hooks/useBatchSlot'
 import { usePreference } from '../../hooks/usePreference'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EmailDraftRunResult, ToolConfigResult } from '../../shared/types'
@@ -60,6 +61,7 @@ export function useEmailDraft(): EmailDraftModel {
   const [lastInput, setLastInput] = useState('')
   const fingerprint = JSON.stringify([trackingPath, lookupPath, todayFolder, outputDir, recursive, createOutlookDrafts, exportEmlBackup, signatureName, downloadTracking])
   const [stageError, setStageError] = useState(false)
+  const { slot, controls } = useBatchSlot()
 
   useEffect(() => window.emailDraftApi.onLog((line) => setLogs((prev) => [...prev.slice(-299), line])), [])
   useEffect(() => window.emailDraftApi.onStage((next) => setStage(next)), [])
@@ -131,6 +133,11 @@ export function useEmailDraft(): EmailDraftModel {
   const retry = failedCount && !running && lastInput === fingerprint ? () => void run(true) : undefined
   function cancel() {
     if (!running || canceling) return
+    if (slot.state === 'waiting') {
+      slot.finish()
+      setRunning(false)
+      return
+    }
     setCanceling(true)
     void window.workspaceApi.cancelLocal('email-draft').catch(() => {
       setCanceling(false)
@@ -138,8 +145,11 @@ export function useEmailDraft(): EmailDraftModel {
     })
   }
   const stages: Record<string, string> = { download: '导出报表', read: '读取业务表', scan: '扫描文件', match: '匹配联系人', draft: '创建草稿', writeback: '写出汇总' }
+  const emailPhase = canceling ? 'cancelling' : ['draft', 'writeback'].includes(stage) ? 'writing' : running ? 'processing' : undefined
   useToolTask('email-draft', {
+    queueState: controls.queueState,
     running, retry, cancel: canceling ? undefined : cancel,
+    phase: emailPhase,
     detail: canceling ? '等待当前步骤结束' : stages[stage],
     outcome: stageError ? (error.includes('任务已取消') ? 'cancelled' : 'failed')
       : failedCount ? (failedCount === result?.stats.jobs ? 'failed' : 'partial')
@@ -158,6 +168,7 @@ export function useEmailDraft(): EmailDraftModel {
     setError('')
     setLogs([])
     try {
+      if (!await slot.enter()) return
       setResult(
         await window.emailDraftApi.run({
           trackingPath,
@@ -177,6 +188,7 @@ export function useEmailDraft(): EmailDraftModel {
       setStageError(true)
       setError((runError as Error).message)
     } finally {
+      slot.finish()
       setCanceling(false)
       setRunning(false)
     }

@@ -1,7 +1,8 @@
 import * as pdfjsLib from 'pdfjs-dist'
-import type { PDFPageProxy } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { recognizeImage } from '../../../lib/ocr'
+import { shouldUseConservativeOcr } from '../../../lib/device'
+import { prepareOcr, recognizeImage } from '../../../lib/ocr'
 import type {
   Box,
   CheckboxModel,
@@ -15,6 +16,10 @@ import type {
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 
 const OCR_SCALE = 3
+const MAX_OCR_PIXELS = 12_000_000
+const CONSERVATIVE_OCR = shouldUseConservativeOcr()
+const OCR_CONCURRENCY = CONSERVATIVE_OCR ? 1 : 2
+
 const STROKE_OPS = new Set([
   pdfjsLib.OPS.stroke,
   pdfjsLib.OPS.closeStroke,
@@ -296,7 +301,10 @@ function extractPageGeometry(page: PDFPageProxy, pageNo: number, width: number, 
 }
 
 async function renderPageCanvas(page: PDFPageProxy, scale: number): Promise<HTMLCanvasElement> {
-  const viewport = page.getViewport({ scale })
+  const baseViewport = page.getViewport({ scale: 1 })
+  const basePixels = Math.max(1, baseViewport.width * baseViewport.height)
+  const adaptiveScale = Math.max(0.75, Math.min(scale, Math.sqrt(MAX_OCR_PIXELS / basePixels)))
+  const viewport = page.getViewport({ scale: adaptiveScale })
   const canvas = document.createElement('canvas')
   canvas.width = Math.ceil(viewport.width)
   canvas.height = Math.ceil(viewport.height)
@@ -390,16 +398,29 @@ function overlapsAny(box: Box, others: Box[], ratio = 0.35): boolean {
   return others.some((other) => intersectionRatio(box, other) >= ratio || centerInside(box, other))
 }
 
+function throwIfStopped(shouldStop?: () => boolean): void {
+  if (shouldStop?.()) throw new DOMException('已取消比对', 'AbortError')
+}
+
 export async function extractDocument(
   bytes: Uint8Array,
   meta: { name: string; path: string },
   onProgress: (progress: ExtractProgress) => void,
+  shouldStop?: () => boolean,
 ): Promise<DocumentData> {
-  const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise
+  const loadingTask = pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false })
+  let doc: PDFDocumentProxy
+  try {
+    doc = await loadingTask.promise
+  } catch (error) {
+    await loadingTask.destroy().catch(() => undefined)
+    throw error
+  }
   const drafts: PageDraft[] = []
   const checkboxesByPage: CheckboxModel[][] = []
   try {
     for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
+      throwIfStopped(shouldStop)
       onProgress({ phase: 'read', done: pageNo, total: doc.numPages, label: `读取 ${meta.name} 第 ${pageNo} 页` })
       const page = await doc.getPage(pageNo)
       const viewport = page.getViewport({ scale: 1 })
@@ -435,6 +456,7 @@ export async function extractDocument(
       drafts.push(draft)
       page.cleanup()
     }
+    throwIfStopped(shouldStop)
 
     let totalOcrRegions = 0
     const ocrPlan = drafts.map((draft) => {
@@ -451,7 +473,11 @@ export async function extractDocument(
           })
           .map((image) => image.box),
       )
-      const fallback = regions.length === 0 && draft.runs.length === 0
+      const pageArea = Math.max(1, draft.width * draft.height)
+      const imageCoverage = draft.imageRegions.reduce((sum, image) => sum + boxArea(image.box), 0) / pageArea
+      const textLength = draft.runs.reduce((sum, run) => sum + Array.from(run.text).length, 0)
+      const scannedPage = imageCoverage >= 0.72 && textLength < 40
+      const fallback = regions.length === 0 && (draft.runs.length === 0 || scannedPage)
       const list = fallback
         ? [{ x0: 8, y0: 8, x1: draft.width - 8, y1: draft.height - 8 }]
         : regions
@@ -459,13 +485,25 @@ export async function extractDocument(
       return list
     })
 
+    if (totalOcrRegions > 0) {
+      try {
+        await prepareOcr()
+      } catch {
+        // OCR 初始化失败时保留文本层内容，后续识别会逐个失败并跳过。
+      }
+      throwIfStopped(shouldStop)
+      onProgress({ phase: 'ocr', done: 0, total: totalOcrRegions, label: `识别 ${meta.name} 图片文字` })
+    }
+
     let doneOcr = 0
     for (let index = 0; index < drafts.length; index++) {
+      throwIfStopped(shouldStop)
       const draft = drafts[index]
       const page = await doc.getPage(draft.page)
       const needsCanvas = ocrPlan[index].length > 0 || draft.checkboxCandidates.length > 0
       let canvas: HTMLCanvasElement | null = null
       if (needsCanvas) canvas = await renderPageCanvas(page, OCR_SCALE)
+      throwIfStopped(shouldStop)
 
       const checkboxModels: CheckboxModel[] = []
       if (canvas) {
@@ -482,7 +520,10 @@ export async function extractDocument(
 
       if (canvas) {
         const pageCanvas = canvas
-        await Promise.all(ocrPlan[index].map(async (regionBox) => {
+        const regions = ocrPlan[index]
+        let cursor = 0
+        const processRegion = async (regionBox: Box) => {
+          throwIfStopped(shouldStop)
           const crop = cropRegion(pageCanvas, regionBox, draft.width, draft.height, 4)
           if (crop) {
             const ink = regionInkRatio(pageCanvas, regionBox, draft.width, draft.height)
@@ -516,6 +557,7 @@ export async function extractDocument(
               } catch {
                 // OCR 失败时保留文本层内容，不阻断整页比对。
               }
+              throwIfStopped(shouldStop)
             }
           }
           doneOcr += 1
@@ -525,7 +567,17 @@ export async function extractDocument(
             total: Math.max(totalOcrRegions, 1),
             label: `识别 ${meta.name} 第 ${draft.page} 页图片文字`,
           })
-        }))
+        }
+        await Promise.all(
+          Array.from({ length: Math.min(OCR_CONCURRENCY, Math.max(1, regions.length)) }, async () => {
+            while (cursor < regions.length) {
+              throwIfStopped(shouldStop)
+              const regionBox = regions[cursor]
+              cursor += 1
+              await processRegion(regionBox)
+            }
+          }),
+        )
       }
       draft.runs.sort((a, b) => a.box.y0 - b.box.y0 || a.box.x0 - b.box.x0)
       checkboxesByPage[index] = checkboxModels

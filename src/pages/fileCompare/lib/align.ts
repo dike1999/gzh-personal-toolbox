@@ -25,7 +25,16 @@ interface FieldCandidate {
   aIndex: number
   bIndex: number
   score: number
+  centerDist: number
 }
+
+interface PagePair { a: number | null; b: number | null }
+interface MatchedField { aIndex: number; bIndex: number; uncertain: boolean }
+const LOW_OCR_SCORE = 0.65
+const MATCH_REVIEW_SCORE = 0.45
+const MATCH_REVIEW_DISTANCE = 0.06
+const MATCH_REVIEW_MARGIN = 0.08
+const pageFieldsCache = new WeakMap<DocumentData, PageFields[]>()
 
 function normalize(box: Box, width: number, height: number): NormBox {
   return {
@@ -63,6 +72,57 @@ function diceSimilarity(a: string, b: string): number {
   }
   for (const count of gb.values()) total += count
   return total ? (2 * common) / total : 0
+}
+
+function pageFingerprint(page: PageData): string {
+  return page.runs.map((run) => run.text).join(' ').normalize('NFKC').replace(/\s+/gu, '').slice(0, 4000)
+}
+
+function pageMatchScore(a: PageData, b: PageData): number {
+  const text = diceSimilarity(pageFingerprint(a), pageFingerprint(b))
+  const width = Math.min(a.width, b.width) / Math.max(a.width, b.width, 1)
+  const height = Math.min(a.height, b.height) / Math.max(a.height, b.height, 1)
+  return text * 1.5 + ((width + height) / 2) * 0.2 - 1
+}
+
+function alignPages(pagesA: PageData[], pagesB: PageData[]): PagePair[] {
+  const gap = -0.4
+  const width = pagesB.length + 1
+  const scores = new Float64Array((pagesA.length + 1) * width)
+  const choices = new Uint8Array(scores.length)
+  for (let i = 1; i <= pagesA.length; i++) { scores[i * width] = i * gap; choices[i * width] = 1 }
+  for (let j = 1; j <= pagesB.length; j++) { scores[j] = j * gap; choices[j] = 2 }
+  for (let i = 1; i <= pagesA.length; i++) {
+    for (let j = 1; j <= pagesB.length; j++) {
+      const offset = i * width + j
+      const matchScore = pageMatchScore(pagesA[i - 1], pagesB[j - 1])
+      const diagonal = scores[(i - 1) * width + j - 1] + matchScore
+      const removeA = scores[(i - 1) * width + j] + gap
+      const removeB = scores[offset - 1] + gap
+      const blankPair = pagesA[i - 1].runs.length === 0 && pagesB[j - 1].runs.length === 0
+      if ((matchScore >= gap * 2 || blankPair) && diagonal >= removeA && diagonal >= removeB) { scores[offset] = diagonal; choices[offset] = 0 }
+      else if (removeA >= removeB) { scores[offset] = removeA; choices[offset] = 1 }
+      else { scores[offset] = removeB; choices[offset] = 2 }
+    }
+  }
+  const pairs: PagePair[] = []
+  let i = pagesA.length
+  let j = pagesB.length
+  while (i > 0 || j > 0) {
+    const choice = choices[i * width + j]
+    if (i > 0 && j > 0 && choice === 0) { pairs.push({ a: i - 1, b: j - 1 }); i--; j-- }
+    else if (i > 0 && (j === 0 || choice === 1)) { pairs.push({ a: i - 1, b: null }); i-- }
+    else { pairs.push({ a: null, b: j - 1 }); j-- }
+  }
+  return pairs.reverse()
+}
+
+function getPageFields(document: DocumentData): PageFields[] {
+  const cached = pageFieldsCache.get(document)
+  if (cached) return cached
+  const fields = document.pages.map((page) => buildPageFields(page))
+  pageFieldsCache.set(document, fields)
+  return fields
 }
 
 function valueBox(field: FieldModel): Box {
@@ -130,7 +190,7 @@ function matchFields(
   ha: number,
   wb: number,
   hb: number,
-): Array<[number, number]> {
+): MatchedField[] {
   const candidates: FieldCandidate[] = []
   for (let ai = 0; ai < aFields.length; ai++) {
     const a = aFields[ai]
@@ -163,18 +223,39 @@ function matchFields(
         (1 - Math.min(1, xOverlap)) * 0.15 -
         textSim * 0.7 -
         labelBoost
-      candidates.push({ aIndex: ai, bIndex: bi, score })
+      candidates.push({ aIndex: ai, bIndex: bi, score, centerDist })
     }
   }
   candidates.sort((x, y) => x.score - y.score || x.aIndex - y.aIndex || x.bIndex - y.bIndex)
   const usedA = new Set<number>()
   const usedB = new Set<number>()
-  const pairs: Array<[number, number]> = []
+  const byA = new Map<number, FieldCandidate[]>()
+  const byB = new Map<number, FieldCandidate[]>()
+  for (const candidate of candidates) {
+    const listA = byA.get(candidate.aIndex) ?? []
+    listA.push(candidate)
+    byA.set(candidate.aIndex, listA)
+    const listB = byB.get(candidate.bIndex) ?? []
+    listB.push(candidate)
+    byB.set(candidate.bIndex, listB)
+  }
+  const pairs: MatchedField[] = []
   for (const candidate of candidates) {
     if (usedA.has(candidate.aIndex) || usedB.has(candidate.bIndex)) continue
     usedA.add(candidate.aIndex)
     usedB.add(candidate.bIndex)
-    pairs.push([candidate.aIndex, candidate.bIndex])
+    const nextA = byA.get(candidate.aIndex)?.find((item) => item.bIndex !== candidate.bIndex)?.score
+    const nextB = byB.get(candidate.bIndex)?.find((item) => item.aIndex !== candidate.aIndex)?.score
+    const nextScore = Math.min(nextA ?? Number.POSITIVE_INFINITY, nextB ?? Number.POSITIVE_INFINITY)
+    const closeAlternative = Number.isFinite(nextScore) && nextScore - candidate.score <= MATCH_REVIEW_MARGIN
+    pairs.push({
+      aIndex: candidate.aIndex,
+      bIndex: candidate.bIndex,
+      uncertain:
+        candidate.score >= MATCH_REVIEW_SCORE ||
+        candidate.centerDist >= MATCH_REVIEW_DISTANCE ||
+        closeAlternative,
+    })
   }
   return pairs
 }
@@ -199,7 +280,7 @@ function matchCheckboxes(
       const dist = Math.hypot(dx, dy)
       if (dist > 0.04) continue
       const labelBoost = a.label && b.label && a.label === b.label ? 0.02 : 0
-      candidates.push({ aIndex: ai, bIndex: bi, score: dist - labelBoost })
+      candidates.push({ aIndex: ai, bIndex: bi, score: dist - labelBoost, centerDist: dist })
     }
   }
   candidates.sort((x, y) => x.score - y.score || x.aIndex - y.aIndex || x.bIndex - y.bIndex)
@@ -231,14 +312,17 @@ export function compareDocuments(
   docB: DocumentData,
   calibrationRules: CalibrationRegion[] = [],
 ): CompareResult {
-  const pageCount = Math.max(docA.pages.length, docB.pages.length)
+  const pagePairs = alignPages(docA.pages, docB.pages)
+  const pageCount = pagePairs.length
   const diffs: DiffItem[] = []
   const warnings: string[] = []
-  const pageFieldsA: PageFields[] = docA.pages.map((page) =>
-    calibrateFields(page, buildPageFields(page), calibrationRules),
+  const baseFieldsA = getPageFields(docA)
+  const baseFieldsB = getPageFields(docB)
+  const pageFieldsA: PageFields[] = docA.pages.map((page, index) =>
+    calibrateFields(page, baseFieldsA[index], calibrationRules),
   )
-  const pageFieldsB: PageFields[] = docB.pages.map((page) =>
-    calibrateFields(page, buildPageFields(page), calibrationRules),
+  const pageFieldsB: PageFields[] = docB.pages.map((page, index) =>
+    calibrateFields(page, baseFieldsB[index], calibrationRules),
   )
   let ocrRuns = 0
   for (const page of docA.pages) ocrRuns += page.runs.filter((run) => run.source === 'ocr').length
@@ -250,13 +334,14 @@ export function compareDocuments(
 
   for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
     const pageNo = pageIndex + 1
-    const pageA = docA.pages[pageIndex]
-    const pageB = docB.pages[pageIndex]
+    const pair = pagePairs[pageIndex]
+    const pageA = pair.a === null ? undefined : docA.pages[pair.a]
+    const pageB = pair.b === null ? undefined : docB.pages[pair.b]
     if (!pageA || !pageB) {
       const side = pageA ? 'A' : 'B'
       const fieldCount = side === 'A'
-        ? pageFieldsA[pageIndex].fields.length + pageFieldsA[pageIndex].checkboxes.length
-        : pageFieldsB[pageIndex].fields.length + pageFieldsB[pageIndex].checkboxes.length
+        ? pageFieldsA[pair.a!].fields.length + pageFieldsA[pair.a!].checkboxes.length
+        : pageFieldsB[pair.b!].fields.length + pageFieldsB[pair.b!].checkboxes.length
       diffs.push({
         id: `page-${pageNo}-missing`,
         page: pageNo,
@@ -280,15 +365,17 @@ export function compareDocuments(
       continue
     }
 
-    const fieldsA = pageFieldsA[pageIndex].fields
-    const fieldsB = pageFieldsB[pageIndex].fields
+    const fieldsA = pageFieldsA[pair.a!].fields
+    const fieldsB = pageFieldsB[pair.b!].fields
     const highlightsA = pageA.highlights
     const highlightsB = pageB.highlights
     const pairs = matchFields(fieldsA, fieldsB, pageA.width, pageA.height, pageB.width, pageB.height)
     const usedA = new Set<number>()
     const usedB = new Set<number>()
 
-    for (const [ai, bi] of pairs) {
+    for (const pairMatch of pairs) {
+      const ai = pairMatch.aIndex
+      const bi = pairMatch.bIndex
       usedA.add(ai)
       usedB.add(bi)
       const a = fieldsA[ai]
@@ -309,6 +396,8 @@ export function compareDocuments(
           isFilled: false,
           highlighted,
           hasOcr: labelHasOcr,
+          lowConfidence: (a.labelHasOcr && a.ocrScore < LOW_OCR_SCORE) || (b.labelHasOcr && b.ocrScore < LOW_OCR_SCORE),
+          matchUncertain: pairMatch.uncertain,
           rectA: a.labelBox ?? a.box,
           rectB: b.labelBox ?? b.box,
           orderY,
@@ -323,6 +412,8 @@ export function compareDocuments(
         isFilled: pairedFilled(pageA, a, pageB, b, calibrationRules),
         highlighted,
         hasOcr,
+        lowConfidence: (a.hasOcr && a.ocrScore < LOW_OCR_SCORE) || (b.hasOcr && b.ocrScore < LOW_OCR_SCORE),
+        matchUncertain: pairMatch.uncertain,
         rectA: valueBoxA,
         rectB: valueBoxB,
         orderY,
@@ -344,6 +435,7 @@ export function compareDocuments(
           location: pageLabel(pageNo, a.label),
           highlighted: boxOverlapsAny(a.box, highlightsA),
           hasOcr: a.hasOcr,
+          lowConfidence: a.hasOcr && a.ocrScore < LOW_OCR_SCORE,
           orderY: a.box.y0,
           orderX: a.box.x0,
         }),
@@ -359,14 +451,15 @@ export function compareDocuments(
           location: pageLabel(pageNo, b.label),
           highlighted: boxOverlapsAny(b.box, highlightsB),
           hasOcr: b.hasOcr,
+          lowConfidence: b.hasOcr && b.ocrScore < LOW_OCR_SCORE,
           orderY: b.box.y0,
           orderX: b.box.x0,
         }),
       )
     }
 
-    const checkboxesA = pageFieldsA[pageIndex].checkboxes
-    const checkboxesB = pageFieldsB[pageIndex].checkboxes
+    const checkboxesA = pageFieldsA[pair.a!].checkboxes
+    const checkboxesB = pageFieldsB[pair.b!].checkboxes
     const checkboxPairs = matchCheckboxes(
       checkboxesA,
       checkboxesB,
@@ -392,6 +485,7 @@ export function compareDocuments(
           isFilled: pairedFilled(pageA, a, pageB, b, calibrationRules),
           highlighted,
           hasOcr: a.hasOcr || b.hasOcr,
+          lowConfidence: (a.hasOcr && a.ocrScore < LOW_OCR_SCORE) || (b.hasOcr && b.ocrScore < LOW_OCR_SCORE),
           orderY: Math.min(a.box.y0, b.box.y0),
           orderX: Math.min(a.box.x0, b.box.x0),
         }),
@@ -408,6 +502,7 @@ export function compareDocuments(
           isFilled: a.role === 'value',
           highlighted: boxOverlapsAny(a.box, highlightsA),
           hasOcr: a.hasOcr,
+          lowConfidence: a.hasOcr && a.ocrScore < LOW_OCR_SCORE,
           orderY: a.box.y0,
           orderX: a.box.x0,
         }),
@@ -424,6 +519,7 @@ export function compareDocuments(
           isFilled: b.role === 'value',
           highlighted: boxOverlapsAny(b.box, highlightsB),
           hasOcr: b.hasOcr,
+          lowConfidence: b.hasOcr && b.ocrScore < LOW_OCR_SCORE,
           orderY: b.box.y0,
           orderX: b.box.x0,
         }),
@@ -449,12 +545,14 @@ export function compareDocuments(
     pageCount,
     pageCountA: docA.pages.length,
     pageCountB: docB.pages.length,
-    pageSizesA: docA.pages.map((page) => ({ width: page.width, height: page.height })),
-    pageSizesB: docB.pages.map((page) => ({ width: page.width, height: page.height })),
-    highlightsA: docA.pages.map((page) => page.highlights),
-    highlightsB: docB.pages.map((page) => page.highlights),
-    fieldRegionsA: pageFieldsA.map(fieldRegionsOf),
-    fieldRegionsB: pageFieldsB.map(fieldRegionsOf),
+    pageSizesA: pagePairs.map((pair) => pair.a === null ? { width: 595, height: 842 } : { width: docA.pages[pair.a].width, height: docA.pages[pair.a].height }),
+    pageSizesB: pagePairs.map((pair) => pair.b === null ? { width: 595, height: 842 } : { width: docB.pages[pair.b].width, height: docB.pages[pair.b].height }),
+    pageNumbersA: pagePairs.map((pair) => pair.a === null ? null : pair.a + 1),
+    pageNumbersB: pagePairs.map((pair) => pair.b === null ? null : pair.b + 1),
+    highlightsA: pagePairs.map((pair) => pair.a === null ? [] : docA.pages[pair.a].highlights),
+    highlightsB: pagePairs.map((pair) => pair.b === null ? [] : docB.pages[pair.b].highlights),
+    fieldRegionsA: pagePairs.map((pair) => pair.a === null ? [] : fieldRegionsOf(pageFieldsA[pair.a])),
+    fieldRegionsB: pagePairs.map((pair) => pair.b === null ? [] : fieldRegionsOf(pageFieldsB[pair.b])),
     diffs,
     pageDiffCounts,
     ocrRegions: ocrRuns,

@@ -1,11 +1,20 @@
 .cipher-page {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-paper);
+  overflow: hidden;
+}
+
+.cipher-scroll {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 12px var(--space-lg) var(--space-lg);
-  background: var(--color-paper);
   overflow: auto;
 }
 

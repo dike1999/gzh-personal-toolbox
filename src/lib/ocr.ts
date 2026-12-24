@@ -1,3 +1,6 @@
+import { shouldUseConservativeOcr } from './device'
+import { setOcrBooting } from './ocrStatus'
+
 export interface OcrLine {
   text: string
   score: number
@@ -17,8 +20,9 @@ const ASSET_FILES = {
   dict: 'ppocr_keys_v1.txt',
 } as const
 
-const POOL_SIZE = 2
-const IDLE_TIMEOUT = 120_000
+const CONSERVATIVE_OCR = shouldUseConservativeOcr()
+const POOL_SIZE = CONSERVATIVE_OCR ? 1 : 2
+const IDLE_TIMEOUT = CONSERVATIVE_OCR ? 10 * 60_000 : 120_000
 const OCR_TIMEOUT = 180_000
 const CACHE_LIMIT = 128
 
@@ -27,6 +31,7 @@ interface WorkerSlot {
   ready: boolean
   timer?: number
   busy: boolean
+  initing?: Promise<void>
 }
 
 const pool: WorkerSlot[] = Array.from({ length: POOL_SIZE }, () => ({ ready: false, busy: false }))
@@ -34,6 +39,18 @@ const waiters: Array<(slot: WorkerSlot) => void> = []
 const cache = new Map<string, OcrLine[]>()
 const inflight = new Map<string, Promise<OcrLine[]>>()
 let assetsPromise: Promise<[Uint8Array, Uint8Array, Uint8Array]> | undefined
+let initTail: Promise<void> = Promise.resolve()
+let activeInitCount = 0
+
+function beginInit(): void {
+  activeInitCount += 1
+  setOcrBooting('ppocr', true)
+}
+
+function endInit(): void {
+  activeInitCount = Math.max(0, activeInitCount - 1)
+  if (activeInitCount === 0) setOcrBooting('ppocr', false)
+}
 
 async function loadAsset(name: keyof typeof ASSET_FILES): Promise<Uint8Array> {
   if (typeof window !== 'undefined' && window.pdfApi?.readOcrAsset) {
@@ -56,14 +73,27 @@ function cloneLines(lines: OcrLine[]): OcrLine[] {
 }
 
 function hashCrop(data: Uint8ClampedArray, width: number, height: number): string {
+  const pixels = width * height
+  const step = Math.max(1, Math.floor(pixels / 4096))
   let h1 = 2166136261
   let h2 = 0x9e3779b9
-  for (let i = 0; i < data.length; i += 4) {
+  for (let pixelIndex = 0; pixelIndex < pixels; pixelIndex += step) {
+    const i = pixelIndex * 4
     const pixel = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16) | (data[i + 3] << 24)
     h1 = Math.imul(h1 ^ pixel, 16777619) >>> 0
     h2 = (Math.imul(h2 ^ pixel, 2246822519) + 3266489917) >>> 0
   }
   return `${width}x${height}:${h1.toString(36)}:${h2.toString(36)}`
+}
+
+async function waitForInitTurn(): Promise<() => void> {
+  const previous = initTail
+  let release = () => {}
+  initTail = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await previous
+  return release
 }
 
 function cacheGet(key: string): OcrLine[] | undefined {
@@ -110,14 +140,94 @@ function acquireSlot(): Promise<WorkerSlot> {
   return new Promise((resolve) => waiters.push(resolve))
 }
 
+function scheduleIdle(slot: WorkerSlot): void {
+  if (slot.timer) window.clearTimeout(slot.timer)
+  if (slot.worker) slot.timer = window.setTimeout(() => releaseWorker(slot), IDLE_TIMEOUT)
+}
+
+async function ensureReady(slot: WorkerSlot): Promise<Worker> {
+  while (!slot.ready || !slot.worker) {
+    if (slot.initing) {
+      await slot.initing
+      continue
+    }
+    const showBoot = !pool.some((item) => item.ready && item.worker)
+    const task = (async () => {
+      if (showBoot) beginInit()
+      let releaseInit: (() => void) | undefined
+      try {
+        releaseInit = await waitForInitTurn()
+        const assets = await loadAssets()
+        const target = slot.worker ??= new Worker(new URL('./ocr.worker.ts', import.meta.url), { type: 'module' })
+        await new Promise<void>((resolve, reject) => {
+          const fail = () => reject(new Error('OCR 服务启动失败'))
+          const timer = window.setTimeout(fail, OCR_TIMEOUT)
+          target.onerror = target.onmessageerror = () => {
+            window.clearTimeout(timer)
+            fail()
+          }
+          target.onmessage = (event) => {
+            window.clearTimeout(timer)
+            if (event.data?.ready) {
+              slot.ready = true
+              resolve()
+            } else {
+              fail()
+            }
+          }
+          target.postMessage({ assets, initOnly: true })
+        })
+      } catch (error) {
+        releaseWorker(slot)
+        throw error
+      } finally {
+        releaseInit?.()
+        if (showBoot) endInit()
+      }
+    })()
+    slot.initing = task
+    try {
+      await task
+    } finally {
+      if (slot.initing === task) slot.initing = undefined
+    }
+  }
+  return slot.worker
+}
+
+function isOcrReady(): boolean {
+  return pool.some((slot) => slot.ready && Boolean(slot.worker))
+}
+
+let preparePromise: Promise<void> | undefined
+
+export function prepareOcr(): Promise<void> {
+  if (isOcrReady()) return Promise.resolve()
+  preparePromise ??= (async () => {
+    const slot = await acquireSlot()
+    try {
+      if (slot.timer) {
+        window.clearTimeout(slot.timer)
+        slot.timer = undefined
+      }
+      await ensureReady(slot)
+      scheduleIdle(slot)
+    } finally {
+      releaseSlot(slot)
+    }
+  })().finally(() => {
+    preparePromise = undefined
+  })
+  return preparePromise
+}
+
 async function detect(slot: WorkerSlot, data: Uint8ClampedArray, width: number, height: number): Promise<OcrLine[]> {
   if (slot.timer) {
     window.clearTimeout(slot.timer)
     slot.timer = undefined
   }
   try {
-    const assets = slot.ready && slot.worker ? undefined : await loadAssets()
-    const target = slot.worker ??= new Worker(new URL('./ocr.worker.ts', import.meta.url), { type: 'module' })
+    const target = await ensureReady(slot)
     return await new Promise<OcrLine[]>((resolve, reject) => {
       const fail = () => reject(new Error('OCR 识别失败'))
       const timer = window.setTimeout(fail, OCR_TIMEOUT)
@@ -129,17 +239,16 @@ async function detect(slot: WorkerSlot, data: Uint8ClampedArray, width: number, 
         window.clearTimeout(timer)
         if (event.data.error) fail()
         else {
-          slot.ready = true
           resolve(event.data.lines)
         }
       }
-      target.postMessage({ data, width, height, assets }, [data.buffer])
+      target.postMessage({ data, width, height }, [data.buffer])
     })
   } catch (error) {
     releaseWorker(slot)
     throw error
   } finally {
-    if (slot.worker) slot.timer = window.setTimeout(() => releaseWorker(slot), IDLE_TIMEOUT)
+    scheduleIdle(slot)
   }
 }
 

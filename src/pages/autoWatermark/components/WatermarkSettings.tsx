@@ -7,6 +7,8 @@ import {
 } from '../useAutoWatermark'
 import type { AutoWatermarkModel } from '../useAutoWatermark'
 import WatermarkSlider from './WatermarkSlider'
+import ParameterPresets from '../../../components/ParameterPresets'
+import type { WatermarkPreset } from '../useAutoWatermark'
 
 interface WatermarkSettingsProps {
   model: AutoWatermarkModel
@@ -44,6 +46,19 @@ export default function WatermarkSettings({ model }: WatermarkSettingsProps) {
 
   return (
     <section className="wm-settings">
+      <ParameterPresets<WatermarkPreset>
+        storageKey="toolbox.presets.auto-watermark"
+        value={{
+          mode: model.mode, text: model.text, fontId: model.fontId, fontSize: model.fontSize,
+          opacity: model.opacity, rotation: model.rotation, color: model.color, imageSize: model.imageSize,
+          layoutMode: model.layoutMode, position: model.position, xPct: model.xPct, yPct: model.yPct,
+          rows: model.rows, cols: model.cols, pageRange: model.pageRange, customPages: model.customPages,
+          editable: model.editable, outputMode: model.outputMode, suffix: model.suffix, outputDir: model.outputDir,
+        }}
+        onApply={model.applyPreset}
+        disabled={model.running}
+        label="水印参数预设"
+      />
       <div className="wm-block">
         <span className="rule-title">水印内容</span>
         <div className="segmented wm-mode-tabs">

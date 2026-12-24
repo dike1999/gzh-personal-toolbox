@@ -2,9 +2,15 @@ import './AutoWatermarkPage.css'
 import { useAutoWatermark } from './useAutoWatermark'
 import WatermarkSettings from './components/WatermarkSettings'
 import WatermarkViewer from './components/WatermarkViewer'
+import { useToolShortcuts } from '../../hooks/useToolShortcuts'
 
 export default function AutoWatermarkPage() {
   const model = useAutoWatermark()
+  useToolShortcuts('auto-watermark', {
+    open: model.running ? undefined : model.pickFiles,
+    start: model.running ? undefined : model.run,
+    cancel: model.running ? model.cancel : undefined,
+  })
 
   return (
     <div className="watermark-page">

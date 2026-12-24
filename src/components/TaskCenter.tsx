@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { Activity, Pause, Play, RotateCcw, Square, Trash2, X } from 'lucide-react'
-import { clearTasks, taskLabels, useTasks } from '../hooks/useToolTask'
+import { clearTasks, taskLabels, taskPhaseLabels, useTasks } from '../hooks/useToolTask'
 import { TOOLS, type ToolId } from '../shared/tools'
 import './TaskCenter.css'
 
@@ -29,7 +29,7 @@ export default function TaskCenter({ collapsed, select }: { collapsed: boolean; 
               <button className="task-main" onClick={() => { dialog.current?.close(); select(row.tool) }}>
                 <span>
                   <strong>{TOOLS.find(t => t.id === row.tool)?.name}</strong>
-                  <span className={'rail-task is-' + row.state}>{row.queueState === 'waiting' ? '排队中' : row.queueState === 'paused' ? '已暂停' : taskLabels[row.state]}</span>
+                  <span className={'rail-task is-' + row.state}>{row.queueState === 'waiting' ? '排队中' : row.queueState === 'paused' ? '已暂停' : row.state === 'running' && row.phase ? taskPhaseLabels[row.phase] : taskLabels[row.state]}</span>
                 </span>
                 <small>{new Date(row.at).toLocaleString('zh-CN')}{row.total ? ' · ' + (row.done ?? 0) + ' / ' + row.total : ''}</small>
                 {row.state === 'running' && <>

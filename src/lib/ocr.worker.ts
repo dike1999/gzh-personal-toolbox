@@ -1,6 +1,6 @@
 import type { OcrLine } from './ocr'
-import ortMjs from '../assets/ort/ort-wasm-simd-threaded.jsep.mjs?url'
-import ortWasm from '../assets/ort/ort-wasm-simd-threaded.jsep.wasm?url'
+import ortMjs from '../assets/ort/ort-wasm-simd-threaded.mjs?url'
+import ortWasm from '../assets/ort/ort-wasm-simd-threaded.wasm?url'
 import Ocr from '@gutenye/ocr-browser'
 import { env } from 'onnxruntime-web'
 
@@ -50,6 +50,10 @@ self.onmessage = async ({ data: request }) => {
         recognitionPath: recognition,
         dictionaryPath: 'data:text/plain;base64,' + btoa(binary),
       } })
+      if (request.initOnly) {
+        self.postMessage({ ready: true })
+        return
+      }
     }
     const lines = await recognizeImage(request.data, request.width, request.height)
     self.postMessage({ lines })

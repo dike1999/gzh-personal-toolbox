@@ -1,6 +1,7 @@
 import { usePdfHistory, usePdfJob, useSelection } from '../../hooks/usePdfJob'
 import { useFileDrop, mergeFiles } from '../../hooks/useFileQueue'
 import { usePreference } from '../../hooks/usePreference'
+import { useUndoRedo } from '../../hooks/useUndoRedo'
 import { sanitizeSuffix } from '../../shared/pdfOutput'
 import { useEffect, useState } from 'react'
 import type {
@@ -47,6 +48,29 @@ export const WATERMARK_POSITIONS: Array<{ id: WatermarkPosition; label: string }
   { id: 'bottom', label: '下' },
   { id: 'bottom-right', label: '右下' },
 ]
+
+export interface WatermarkPreset {
+  mode: 'text' | 'image'
+  text: string
+  fontId: string
+  fontSize: number
+  opacity: number
+  rotation: number
+  color: string
+  imageSize: number
+  layoutMode: WatermarkLayoutMode
+  position: WatermarkPosition
+  xPct: number
+  yPct: number
+  rows: number
+  cols: number
+  pageRange: 'all' | 'odd' | 'even' | 'custom'
+  customPages: string
+  editable: boolean
+  outputMode: 'overwrite' | 'suffix'
+  suffix: string
+  outputDir: string
+}
 
 interface WatermarkImagePayload {
   dataUrl: string
@@ -146,6 +170,7 @@ export interface AutoWatermarkModel {
   setEditable: (value: boolean) => void
   setOutputMode: (value: 'overwrite' | 'suffix') => void
   setSuffix: (value: string) => void
+  applyPreset: (value: WatermarkPreset) => void
   pickFiles: () => Promise<void>
   pickFolder: () => Promise<void>
   pickOutputDir: () => Promise<void>
@@ -197,6 +222,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
   const [history, setHistory] = usePdfHistory<{ id: string; batch: WatermarkResult }>('watermark')
   const [result, setResult] = useState<WatermarkResult | null>(null)
   const [error, setError] = useState('')
+  const undo = useUndoRedo('auto-watermark')
 
   const font = WATERMARK_FONTS.find((item) => item.id === fontId) ?? WATERMARK_FONTS[0]
   const selectedFile =
@@ -258,6 +284,15 @@ export function useAutoWatermark(): AutoWatermarkModel {
   }
 
   function clear() {
+    const previousFiles = files
+    const previousSelected = selectedPath
+    if (previousFiles.length) {
+      undo.push({
+        label: '清空水印文件队列',
+        undo: () => { setFiles(previousFiles); setSelectedPath(previousSelected) },
+        redo: () => { setFiles([]); setSelectedPath(null) },
+      })
+    }
     setFiles([])
     setSelectedPath(null)
     setFolderPath('')
@@ -268,12 +303,37 @@ export function useAutoWatermark(): AutoWatermarkModel {
   useFileDrop('auto-watermark', running, files => {
     setFiles(prev => mergeFiles(prev, files))
     setError('')
-  })
+  }, () => files.map((file) => file.path))
+
+  function applyPreset(value: WatermarkPreset) {
+    const previous: WatermarkPreset = {
+      mode, text, fontId, fontSize, opacity, rotation, color, imageSize,
+      layoutMode, position, xPct, yPct, rows, cols, pageRange, customPages,
+      editable, outputMode, suffix, outputDir,
+    }
+    const apply = (next: WatermarkPreset) => {
+      setMode(next.mode); setText(next.text); setFontId(next.fontId); setFontSize(next.fontSize)
+      setOpacity(next.opacity); setRotation(next.rotation); setColor(next.color); setImageSize(next.imageSize)
+      setLayoutMode(next.layoutMode); setPosition(next.position); setXPct(next.xPct); setYPct(next.yPct)
+      setRows(next.rows); setCols(next.cols); setPageRange(next.pageRange); setCustomPages(next.customPages)
+      setEditable(next.editable); setOutputMode(next.outputMode); setSuffix(next.suffix); setOutputDir(next.outputDir)
+    }
+    apply(value)
+    undo.push({ label: '应用水印预设', undo: () => apply(previous), redo: () => apply(value) })
+  }
 
   function removeFiles(paths: string[]) {
     const removed = new Set(paths)
-    setFiles(prev => prev.filter(file => !removed.has(file.path)))
-    if (selectedPath && removed.has(selectedPath)) setSelectedPath(null)
+    const previousFiles = files
+    const previousSelected = selectedPath
+    const next = files.filter(file => !removed.has(file.path))
+    setFiles(next)
+    if (selectedPath && removed.has(selectedPath)) setSelectedPath(next[0]?.path ?? null)
+    undo.push({
+      label: `移除 ${paths.length} 个水印文件`,
+      undo: () => { setFiles(previousFiles); setSelectedPath(previousSelected) },
+      redo: () => { setFiles(next); setSelectedPath(next.some(file => file.path === selectedPath) ? selectedPath : next[0]?.path ?? null) },
+    })
   }
 
   function selectFile(filePath: string) {
@@ -418,6 +478,7 @@ export function useAutoWatermark(): AutoWatermarkModel {
     setEditable,
     setOutputMode,
     setSuffix,
+    applyPreset,
     pickFiles,
     pickFolder,
     pickOutputDir,

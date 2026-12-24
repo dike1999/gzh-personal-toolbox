@@ -4,6 +4,8 @@
   min-width: 0;
   flex: none;
 }
+.pdf-queue:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; border-radius: var(--radius-part); }
+.pdf-queue li { transition: background-color var(--dur-micro) var(--ease-out), opacity var(--dur-short) var(--ease-out); }
 .pdf-queue ul { list-style: none; max-height: min(20vh, 160px); padding: 0; margin: 0; overflow: auto; }
 .pdf-queue li, .pdf-queue-tools, .pdf-queue-tools label, .pdf-queue button {
   display: flex;

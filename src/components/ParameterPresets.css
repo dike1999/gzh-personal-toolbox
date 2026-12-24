@@ -1,0 +1,39 @@
+.parameter-presets {
+  display: grid;
+  gap: 7px;
+  padding: 11px 0 13px;
+  border-bottom: 1px solid var(--color-rule);
+}
+.parameter-presets-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
+.parameter-presets-head small { color: var(--color-muted); font-size: 10px; font-weight: 400; }
+.parameter-presets-row, .parameter-presets-save { display: flex; gap: 5px; min-width: 0; }
+.parameter-presets select, .parameter-presets input {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-size: 11px;
+}
+.parameter-presets button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  cursor: pointer;
+  font-size: 11px;
+}
+.parameter-presets button:not(:disabled):hover { background: var(--color-accent-soft); color: var(--color-accent); border-color: color-mix(in oklab, var(--color-accent) 35%, var(--color-rule)); }
+.parameter-presets button:disabled { cursor: default; opacity: .45; }
+.parameter-presets-save button { color: var(--color-accent); }

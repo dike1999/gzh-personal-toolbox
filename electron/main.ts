@@ -1,7 +1,9 @@
-import { app, BrowserWindow, dialog, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, Notification, powerSaveBlocker, protocol, screen, shell } from 'electron'
+import type { MenuItemConstructorOptions } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { PdfProcessError } from './pdf/processor'
 import type {
   PdfFileInfo,
@@ -9,14 +11,15 @@ import type {
   PdfInspectResponse,
 } from '../src/shared/types'
 import { registerPdfJobs } from './pdf/jobs'
-import { executeInWorker } from './pdf/pool'
-import { handle, allowedFile, grantFile, grantFolder, trustWindow } from './access'
+import { disposePdfWorkers, executeInWorker } from './pdf/pool'
+import { handle, allowedAnyFile, allowedFile, grantFile, grantFolder, trustWindow } from './access'
 import { registerDocRenameIpc } from './docRename'
 import { renameBatch } from './rename/service'
 import { registerLocalToolsIpc } from './localTools'
 import { registerWorkspace } from './workspace'
 import { registerAppConfigIpc } from './appConfig'
 import { registerCiphertextIpc } from './ciphertext'
+import { dialogDefaultPath, rememberDialogDir } from './dialogDir'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -46,15 +49,144 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
 let win: BrowserWindow | null = null
 registerWorkspace(() => win)
 
-function createWindow() {
-  win = new BrowserWindow({
+handle('workspace:task-feedback', async (_event, state: unknown) => {
+  if (!state || typeof state !== 'object') return
+  const running = (state as { running?: unknown }).running === true
+  const rawProgress = (state as { progress?: unknown }).progress
+  const target = win
+  if (target && !target.isDestroyed() && process.platform === 'win32') {
+    if (running) {
+      const fraction = typeof rawProgress === 'number' && Number.isFinite(rawProgress)
+        ? Math.max(0, Math.min(1, rawProgress))
+        : null
+      target.setProgressBar(fraction === null ? 2 : fraction, { mode: fraction === null ? 'indeterminate' : 'normal' })
+    } else {
+      target.setProgressBar(-1)
+    }
+  }
+  if (running) {
+    if (powerBlockerId === null || !powerSaveBlocker.isStarted(powerBlockerId)) {
+      powerBlockerId = powerSaveBlocker.start('prevent-app-suspension')
+    }
+  } else {
+    stopPowerBlocker()
+  }
+})
+
+handle('workspace:task-complete', async (_event, feedback: unknown) => {
+  if (!feedback || typeof feedback !== 'object') return
+  const rawTitle = (feedback as { title?: unknown }).title
+  const rawBody = (feedback as { body?: unknown }).body
+  const title = typeof rawTitle === 'string' ? rawTitle.slice(0, 120) : '任务已完成'
+  const body = typeof rawBody === 'string' ? rawBody.slice(0, 300) : ''
+  const target = win
+  if (!target || target.isDestroyed() || target.isFocused()) return
+  target.flashFrame(true)
+  if (!Notification.isSupported()) return
+  const notice = new Notification({ title, body })
+  notice.on('click', () => {
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  })
+  notice.show()
+})
+
+const DEFAULT_WINDOW = { width: 1180, height: 820 }
+const MIN_WINDOW = { width: 900, height: 640 }
+
+interface SavedWindowState {
+  x?: number
+  y?: number
+  width: number
+  height: number
+  maximized: boolean
+}
+
+let powerBlockerId: number | null = null
+
+function stopPowerBlocker(): void {
+  if (powerBlockerId === null) return
+  if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId)
+  powerBlockerId = null
+}
+
+function windowStateFile(): string {
+  return path.join(app.getPath('userData'), 'window-state.json')
+}
+
+async function loadWindowState(): Promise<SavedWindowState | null> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(windowStateFile(), 'utf8')) as Partial<SavedWindowState>
+    if (!parsed || typeof parsed !== 'object') return null
+    const width = Number(parsed.width)
+    const height = Number(parsed.height)
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return null
+    return {
+      x: Number.isFinite(parsed.x) ? Number(parsed.x) : undefined,
+      y: Number.isFinite(parsed.y) ? Number(parsed.y) : undefined,
+      width: Math.max(MIN_WINDOW.width, Math.min(4096, Math.round(width))),
+      height: Math.max(MIN_WINDOW.height, Math.min(3072, Math.round(height))),
+      maximized: parsed.maximized === true,
+    }
+  } catch {
+    return null
+  }
+}
+
+function visibleWindowBounds(state: SavedWindowState | null): { x?: number; y?: number; width: number; height: number } {
+  if (!state) return { ...DEFAULT_WINDOW }
+  if (state.x !== undefined && state.y !== undefined) {
+    const rect = { x: state.x, y: state.y, width: state.width, height: state.height }
+    const visible = screen.getAllDisplays().some((display) => {
+      const area = display.workArea
+      const overlapWidth = Math.min(rect.x + rect.width, area.x + area.width) - Math.max(rect.x, area.x)
+      const overlapHeight = Math.min(rect.y + rect.height, area.y + area.height) - Math.max(rect.y, area.y)
+      return overlapWidth >= 240 && overlapHeight >= 160
+    })
+    if (visible) return rect
+  }
+  return { width: state.width, height: state.height }
+}
+
+function saveWindowState(target: BrowserWindow): void {
+  if (target.isDestroyed()) return
+  const maximized = target.isMaximized()
+  const bounds = target.getNormalBounds()
+  const file = windowStateFile()
+  const temp = file + '.' + process.pid + '.' + Date.now()
+  try {
+    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    writeFileSync(temp, JSON.stringify({
+      x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, maximized,
+    }), { mode: 0o600 })
+    renameSync(temp, file)
+  } catch {
+    try {
+      rmSync(temp, { force: true })
+    } catch {
+      // Ignore cleanup failures for temporary state files.
+    }
+  }
+}
+
+async function createWindow() {
+  if (win && !win.isDestroyed()) return
+  const saved = await loadWindowState()
+  if (win && !win.isDestroyed()) return
+  const bounds = visibleWindowBounds(saved)
+  const initialMaximized = saved?.maximized === true
+  const created = new BrowserWindow({
     title: 'GZH · 个人工具箱',
     icon: path.join(process.env.APP_ROOT, 'build', 'icon.png'),
-    width: 1180,
-    height: 820,
-    minWidth: 900,
-    minHeight: 640,
-    backgroundColor: '#e8eaed',
+    width: bounds.width,
+    height: bounds.height,
+    ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: MIN_WINDOW.width,
+    minHeight: MIN_WINDOW.height,
+    show: false,
+    backgroundColor: '#f6f7f9',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -64,11 +196,11 @@ function createWindow() {
       plugins: true,
     },
   })
+  win = created
 
-  trustWindow(win.webContents)
-  win.webContents.on('will-prevent-unload', event => {
-    if (!win) return
-    const response = dialog.showMessageBoxSync(win, {
+  trustWindow(created.webContents)
+  created.webContents.on('will-prevent-unload', event => {
+    const response = dialog.showMessageBoxSync(created, {
       type: 'warning',
       message: '仍有任务正在执行',
       detail: '关闭窗口会中断处理，已完成的操作将保留。',
@@ -78,14 +210,60 @@ function createWindow() {
     })
     if (response === 1) event.preventDefault()
   })
-  win.on('closed', () => {
-    win = null
+  created.webContents.on('context-menu', (_event, params) => {
+    const items: MenuItemConstructorOptions[] = []
+    if (params.isEditable) {
+      items.push(
+        { role: 'cut', label: '剪切', enabled: params.editFlags.canCut },
+        { role: 'copy', label: '复制', enabled: params.editFlags.canCopy },
+        { role: 'paste', label: '粘贴', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { role: 'selectAll', label: '全选', enabled: params.editFlags.canSelectAll },
+      )
+    } else if (params.selectionText.trim()) {
+      items.push({ role: 'copy', label: '复制', enabled: params.editFlags.canCopy })
+    }
+    if (!items.length) return
+    Menu.buildFromTemplate(items).popup({ window: created })
+  })
+  let revealed = false
+  const reveal = () => {
+    if (created.isDestroyed() || revealed) return
+    revealed = true
+    if (initialMaximized) created.maximize()
+    created.show()
+  }
+  const showFallback = setTimeout(() => {
+    if (!created.isDestroyed() && !created.isVisible()) reveal()
+  }, 8000)
+  created.once('ready-to-show', () => {
+    clearTimeout(showFallback)
+    reveal()
+  })
+  created.on('focus', () => created.flashFrame(false))
+  created.on('close', () => {
+    saveWindowState(created)
+  })
+  let stateTimer: NodeJS.Timeout | undefined
+  const scheduleStateSave = () => {
+    if (stateTimer) clearTimeout(stateTimer)
+    stateTimer = setTimeout(() => saveWindowState(created), 250)
+  }
+  created.on('resize', scheduleStateSave)
+  created.on('move', scheduleStateSave)
+  created.on('maximize', scheduleStateSave)
+  created.on('unmaximize', scheduleStateSave)
+  created.on('closed', () => {
+    clearTimeout(showFallback)
+    if (stateTimer) clearTimeout(stateTimer)
+    if (win === created) win = null
+    stopPowerBlocker()
   })
 
   if (VITE_DEV_SERVER_URL) {
-    win.loadURL(VITE_DEV_SERVER_URL)
+    void created.loadURL(VITE_DEV_SERVER_URL)
   } else {
-    win.loadFile(path.join(RENDERER_DIST, 'index.html'))
+    void created.loadFile(path.join(RENDERER_DIST, 'index.html'))
   }
 }
 
@@ -138,6 +316,7 @@ handle('pdf:pick-files', async (event): Promise<PdfFileInfo[]> => {
     title: '选择要处理的 PDF（可多选）',
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'PDF 文件', extensions: ['pdf'] }],
+    defaultPath: await dialogDefaultPath('pdf-files'),
   }
   const parent = parentWindow(event.sender)
   const result = parent
@@ -145,6 +324,7 @@ handle('pdf:pick-files', async (event): Promise<PdfFileInfo[]> => {
     : await dialog.showOpenDialog(dialogOptions)
 
   if (result.canceled || result.filePaths.length === 0) return []
+  void rememberDialogDir('pdf-files', path.dirname(result.filePaths[0]))
   return Promise.all(result.filePaths.map((filePath) => toFileInfo(filePath)))
 })
 
@@ -152,6 +332,7 @@ handle('pdf:pick-folder', async (event): Promise<PdfFolderPickResult> => {
   const dialogOptions: Electron.OpenDialogOptions = {
     title: '选择包含 PDF 的文件夹（含子文件夹）',
     properties: ['openDirectory'],
+    defaultPath: await dialogDefaultPath('pdf-folder'),
   }
   const parent = parentWindow(event.sender)
   const result = parent
@@ -164,6 +345,7 @@ handle('pdf:pick-folder', async (event): Promise<PdfFolderPickResult> => {
   }
 
   await grantFolder(folderPath)
+  void rememberDialogDir('pdf-folder', folderPath)
   return { canceled: false, folderPath, files: await collectPdfFiles(folderPath) }
 })
 
@@ -171,13 +353,17 @@ handle('pdf:pick-output-dir', async (event): Promise<string | null> => {
   const dialogOptions: Electron.OpenDialogOptions = {
     title: '选择另存为新文件的目录',
     properties: ['openDirectory', 'createDirectory'],
+    defaultPath: await dialogDefaultPath('pdf-output'),
   }
   const parent = parentWindow(event.sender)
   const result = parent
     ? await dialog.showOpenDialog(parent, dialogOptions)
     : await dialog.showOpenDialog(dialogOptions)
 
-  return result.canceled || !result.filePaths[0] ? null : grantFolder(result.filePaths[0])
+  if (result.canceled || !result.filePaths[0]) return null
+  const folder = await grantFolder(result.filePaths[0])
+  void rememberDialogDir('pdf-output', folder)
+  return folder
 })
 
 handle(
@@ -200,7 +386,7 @@ handle(
 )
 
 handle('app:show-in-folder', async (_event, targetPath: unknown) => {
-  if (typeof targetPath === 'string' && targetPath) {
+  if (typeof targetPath === 'string' && await allowedAnyFile(targetPath)) {
     shell.showItemInFolder(targetPath)
   }
 })
@@ -235,8 +421,13 @@ function openPdfPreview(targetPath: string): BrowserWindow {
       plugins: true,
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
     },
   })
+
+  preview.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  preview.webContents.on('will-navigate', (event) => event.preventDefault())
 
   void preview.loadURL(pathToFileURL(targetPath).toString())
   return preview
@@ -288,7 +479,7 @@ handle('pdf:print', async (_event, targetPath: unknown) => {
 })
 
 handle('app:open-path', async (_event, targetPath: unknown) => {
-  if (typeof targetPath === 'string' && await allowedFile(targetPath)) {
+  if (typeof targetPath === 'string' && await allowedAnyFile(targetPath)) {
     const message = await shell.openPath(targetPath)
     if (message) console.error('[open-path]', message)
   }
@@ -314,11 +505,12 @@ if (!hasLock) {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
+      void createWindow()
     }
   })
 
   app.whenReady().then(() => {
+    if (process.platform === 'win32') app.setAppUserModelId('com.dike.personal-toolbox')
     if (process.platform === 'darwin' && app.dock) {
       app.dock.setIcon(path.join(process.env.APP_ROOT!, 'build', 'icon.png'))
     }
@@ -336,6 +528,11 @@ if (!hasLock) {
       }
     })
 
-    createWindow()
+    void createWindow()
+  })
+
+  app.on('will-quit', () => {
+    stopPowerBlocker()
+    disposePdfWorkers()
   })
 }

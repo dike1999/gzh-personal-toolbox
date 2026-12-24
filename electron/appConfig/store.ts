@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { app } from 'electron'
 import type {
@@ -66,7 +67,13 @@ export async function writeSettings(settings: AppSensitiveSettings): Promise<voi
   const next = sanitizeSettings(settings)
   const dir = path.dirname(target)
   await fs.mkdir(dir, { recursive: true, mode: 0o700 })
-  await fs.writeFile(target, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 })
+  const temporary = path.join(dir, `.${path.basename(target)}.${randomUUID()}.tmp`)
+  try {
+    await fs.writeFile(temporary, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+    await fs.rename(temporary, target)
+  } finally {
+    await fs.unlink(temporary).catch(() => undefined)
+  }
   try {
     await fs.chmod(target, 0o600)
   } catch {

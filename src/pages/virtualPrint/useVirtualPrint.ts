@@ -1,6 +1,7 @@
 import { usePdfHistory, usePdfJob, useSelection } from '../../hooks/usePdfJob'
 import { useFileDrop, mergeFiles } from '../../hooks/useFileQueue'
 import { usePreference } from '../../hooks/usePreference'
+import { useUndoRedo } from '../../hooks/useUndoRedo'
 import { sanitizeSuffix } from '../../shared/pdfOutput'
 import { useEffect, useState } from 'react'
 import type {
@@ -15,6 +16,13 @@ import type { RunRecord } from './types'
 export interface Failure {
   code: PdfErrorCode
   message: string
+}
+
+export interface PrintPreset {
+  outputMode: PdfOutputMode
+  suffix: string
+  outputDir: string
+  openAfterSave: boolean
 }
 
 export interface VirtualPrintModel {
@@ -50,6 +58,7 @@ export interface VirtualPrintModel {
   setOutputMode: (mode: PdfOutputMode) => void
   setSuffix: (value: string) => void
   setOpenAfterSave: (value: boolean) => void
+  applyPreset: (value: PrintPreset) => void
   handlePickFiles: () => Promise<void>
   handlePickFolder: () => Promise<void>
   handlePickOutputDir: () => Promise<void>
@@ -74,11 +83,11 @@ export function useVirtualPrint(): VirtualPrintModel {
   const [files, setFiles] = useState<PdfFileInfo[]>([])
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [folderPath, setFolderPath] = useState('')
-  const [outputMode, setOutputMode] = useState<PdfOutputMode>('suffix')
-  const [suffix, setSuffix] = usePreference('virtualPrint.suffix', '-已处理')
+  const [outputMode, setOutputModeState] = useState<PdfOutputMode>('suffix')
+  const [suffix, setSuffixState] = usePreference('virtualPrint.suffix', '-已处理')
   const outputSuffix = sanitizeSuffix(suffix)
-  const [outputDir, setOutputDir] = useState('')
-  const [openAfterSave, setOpenAfterSave] = usePreference('virtualPrint.openAfter', false)
+  const [outputDir, setOutputDirState] = useState('')
+  const [openAfterSave, setOpenAfterSaveState] = usePreference('virtualPrint.openAfter', false)
   const [pageCount, setPageCount] = useState<number | null>(null)
   const [hasSignature, setHasSignature] = useState(false)
   const [running, setRunning] = useState(false)
@@ -94,6 +103,7 @@ export function useVirtualPrint(): VirtualPrintModel {
   const [draggingSplit, setDraggingSplit] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [notice, setNotice] = useState('')
+  const undo = useUndoRedo('virtual-print')
 
   const previewFile =
     files.find((file) => file.path === selectedPath) ?? files[0] ?? null
@@ -201,7 +211,7 @@ export function useVirtualPrint(): VirtualPrintModel {
   async function handlePickOutputDir() {
     const picked = await window.pdfApi.pickOutputDir()
     if (!picked) return
-    setOutputDir(picked)
+    setOutputDirState(picked)
   }
 
   function append(incoming: PdfFileInfo[]) {
@@ -211,20 +221,80 @@ export function useVirtualPrint(): VirtualPrintModel {
     setNotice('')
     setReportOpen(false)
   }
-  useFileDrop('virtual-print', running, append)
+  useFileDrop('virtual-print', running, append, () => files.map((file) => file.path))
+
+  function setOutputMode(value: PdfOutputMode) {
+    if (value === outputMode) return
+    const previous = outputMode
+    setOutputModeState(value)
+    undo.push({ label: '保存方式', undo: () => setOutputModeState(previous), redo: () => setOutputModeState(value) })
+  }
+
+  function setSuffix(value: string) {
+    if (value === suffix) return
+    const previous = suffix
+    setSuffixState(value)
+    undo.push({ label: '文件名后缀', undo: () => setSuffixState(previous), redo: () => setSuffixState(value) })
+  }
+
+  function setOpenAfterSave(value: boolean) {
+    if (value === openAfterSave) return
+    const previous = openAfterSave
+    setOpenAfterSaveState(value)
+    undo.push({ label: '完成后打开 PDF', undo: () => setOpenAfterSaveState(previous), redo: () => setOpenAfterSaveState(value) })
+  }
+
+  function applyPreset(value: PrintPreset) {
+    const previous: PrintPreset = { outputMode, suffix, outputDir, openAfterSave }
+    setOutputModeState(value.outputMode)
+    setSuffixState(value.suffix)
+    setOutputDirState(value.outputDir)
+    setOpenAfterSaveState(value.openAfterSave)
+    undo.push({
+      label: '应用打印预设',
+      undo: () => {
+        setOutputModeState(previous.outputMode)
+        setSuffixState(previous.suffix)
+        setOutputDirState(previous.outputDir)
+        setOpenAfterSaveState(previous.openAfterSave)
+      },
+      redo: () => {
+        setOutputModeState(value.outputMode)
+        setSuffixState(value.suffix)
+        setOutputDirState(value.outputDir)
+        setOpenAfterSaveState(value.openAfterSave)
+      },
+    })
+  }
 
   function removeFiles(paths: string[]) {
     const removed = new Set(paths)
+    const previousFiles = files
+    const previousSelected = selectedPath
     const next = files.filter(file => !removed.has(file.path))
     if (!next.length) return handleClear()
     setFiles(next)
     if (selectedPath && removed.has(selectedPath)) setSelectedPath(next[0].path)
+    undo.push({
+      label: `移除 ${paths.length} 个文件`,
+      undo: () => { setFiles(previousFiles); setSelectedPath(previousSelected) },
+      redo: () => { setFiles(next); setSelectedPath(next.some(file => file.path === selectedPath) ? selectedPath : next[0]?.path ?? null) },
+    })
   }
 
   function handleClear() {
+    const previousFiles = files
+    const previousSelected = selectedPath
+    if (previousFiles.length) {
+      undo.push({
+        label: '清空文件队列',
+        undo: () => { setFiles(previousFiles); setSelectedPath(previousSelected) },
+        redo: () => { setFiles([]); setSelectedPath(null) },
+      })
+    }
     setFiles([])
     setSelectedPath(null)
-    setOutputDir('')
+    setOutputDirState('')
     setFolderPath('')
     setBatch(null)
     setFailure(null)
@@ -334,10 +404,11 @@ export function useVirtualPrint(): VirtualPrintModel {
     setOutputMode,
     setSuffix,
     setOpenAfterSave,
+    applyPreset,
     handlePickFiles,
     handlePickFolder,
     handlePickOutputDir,
-    resetOutputDir: () => setOutputDir(''),
+    resetOutputDir: () => setOutputDirState(''),
     removeFiles,
     job, cancel: job.cancel, targetCount: targets.length,
     resume: () => run([], true),

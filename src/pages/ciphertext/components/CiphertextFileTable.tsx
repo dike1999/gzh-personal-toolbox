@@ -1,4 +1,5 @@
 import { ScanEye } from 'lucide-react'
+import VirtualList from '../../../components/VirtualList'
 import type { CiphertextFileItem } from '../useCiphertext'
 import './CiphertextFileTable.css'
 
@@ -84,15 +85,15 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
             </summary>
             {file.error && <p className="cipher-error">{file.error}</p>}
             {file.pages.length > 0 && (
-              <ul className="cipher-pages">
-                {file.pages.map((page) => (
-                  <li key={page.page} className={page.modified ? 'is-modified' : ''}>
+              <VirtualList className="cipher-pages" items={file.pages} height={32}>
+                {page => (
+                  <li key={page.page} style={{ height: 32 }} className={page.modified ? 'is-modified' : ''}>
                     <span>第 {page.page} 页</span>
                     <span>{page.note}</span>
                     {page.resultNumbers > 0 && <span>数字单元格 {page.resultNumbers}</span>}
                   </li>
-                ))}
-              </ul>
+                )}
+              </VirtualList>
             )}
           </details>
         )

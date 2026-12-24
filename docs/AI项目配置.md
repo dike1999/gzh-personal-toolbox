@@ -24,4 +24,4 @@ node -p "require('./ai-project.json').tools['ciphertext']"
 | 密文与 OCR | 分别用文字页、扫描页和未命中页核对预览、最终遮盖范围及页数 |
 | 归档、草稿、配置 | 使用脱敏表格和临时目录，隔离上传和 Outlook 操作。检查日志与导出内容，说明未经验证的平台或外部步骤 |
 
-`npm run dev` 和 `npm run build:app` 都会通过 `scripts/copy-ocr-assets.mjs` 写入 `public/ocr/` 与 `src/assets/ort/`。只读分析或仅改文档时无需运行。交付时说明实际改动、已执行的检查和未验证项。
+`npm run dev` 和 `npm run build:app` 都会通过 `scripts/copy-ocr-assets.mjs` 写入 `public/ocr/`、`public/tesseract/` 与 `src/assets/ort/`。只读分析或仅改文档时无需运行。交付时说明实际改动、已执行的检查和未验证项。

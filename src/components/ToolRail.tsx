@@ -46,6 +46,7 @@ interface ToolRailProps {
   onCollapse: () => void
   onExpand: () => void
   onOpenPalette: () => void
+  onPrefetch?: (id: ToolId) => void
 }
 
 export default function ToolRail({
@@ -59,6 +60,7 @@ export default function ToolRail({
   onCollapse,
   onExpand,
   onOpenPalette,
+  onPrefetch,
 }: ToolRailProps) {
   const tasks = useTasks()
   const [draggingId, setDraggingId] = useState<ToolId | null>(null)
@@ -117,6 +119,8 @@ export default function ToolRail({
                 dragging ? ' is-dragging' : ''
               }${dropTarget ? ' is-drop-target' : ''}`}
               onClick={() => onSelect(tool.id)}
+              onMouseEnter={() => { if (open) onPrefetch?.(tool.id) }}
+              onFocus={() => { if (open) onPrefetch?.(tool.id) }}
               disabled={!open}
               aria-current={active ? 'page' : undefined}
               aria-label={collapsed ? tool.name : undefined}

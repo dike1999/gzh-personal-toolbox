@@ -33,6 +33,7 @@ repo/
 /config.json
 /public/ocr
 /public/ort
+/public/tesseract
 /src/assets/ort
 
 AGENTS.md

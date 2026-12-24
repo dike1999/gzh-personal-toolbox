@@ -1,5 +1,6 @@
 import WorkspaceEvents from './components/WorkspaceEvents'
-import { useEffect, useState } from 'react'
+import TaskFeedbackBridge from './components/TaskFeedbackBridge'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import ToolRail from './components/ToolRail'
 import { TOOLS } from './shared/tools'
@@ -9,18 +10,41 @@ import RunReport from './pages/virtualPrint/components/RunReport'
 import HistoryPanel from './pages/virtualPrint/components/HistoryPanel'
 import NotificationBar from './pages/virtualPrint/components/NotificationBar'
 import { useVirtualPrint } from './pages/virtualPrint/useVirtualPrint'
-import AutoRenamePage from './pages/autoRename/AutoRenamePage'
-import AutoWatermarkPage from './pages/autoWatermark/AutoWatermarkPage'
-import DocRenamePage from './pages/docRename/DocRenamePage'
-import SpArchivePage from './pages/spArchive/SpArchivePage'
-import EmailDraftPage from './pages/emailDraft/EmailDraftPage'
-import AppConfigPage from './pages/appConfig/AppConfigPage'
-import CiphertextPage from './pages/ciphertext/CiphertextPage'
-import FileComparePage from './pages/fileCompare/FileComparePage'
 import { useAppConfig } from './pages/appConfig/useAppConfig'
 import CommandPalette from './components/CommandPalette'
+import { Maximize2, Minimize2 } from 'lucide-react'
+import { isEditableTarget } from './hooks/useToolShortcuts'
+
+const PAGE_LOADERS = {
+  'auto-rename': () => import('./pages/autoRename/AutoRenamePage'),
+  'auto-watermark': () => import('./pages/autoWatermark/AutoWatermarkPage'),
+  'doc-rename': () => import('./pages/docRename/DocRenamePage'),
+  'sp-archive': () => import('./pages/spArchive/SpArchivePage'),
+  'email-draft': () => import('./pages/emailDraft/EmailDraftPage'),
+  'app-config': () => import('./pages/appConfig/AppConfigPage'),
+  ciphertext: () => import('./pages/ciphertext/CiphertextPage'),
+  'file-compare': () => import('./pages/fileCompare/FileComparePage'),
+} as const
+
+const AutoRenamePage = lazy(PAGE_LOADERS['auto-rename'])
+const AutoWatermarkPage = lazy(PAGE_LOADERS['auto-watermark'])
+const DocRenamePage = lazy(PAGE_LOADERS['doc-rename'])
+const SpArchivePage = lazy(PAGE_LOADERS['sp-archive'])
+const EmailDraftPage = lazy(PAGE_LOADERS['email-draft'])
+const AppConfigPage = lazy(PAGE_LOADERS['app-config'])
+const CiphertextPage = lazy(PAGE_LOADERS['ciphertext'])
+const FileComparePage = lazy(PAGE_LOADERS['file-compare'])
 
 const activeToolKey = 'toolbox.activeTool'
+
+function PageLoading() {
+  return (
+    <div className="workspace-loading" role="status" aria-live="polite">
+      <span className="workspace-loading-spinner" aria-hidden="true" />
+      <span>正在加载工具…</span>
+    </div>
+  )
+}
 
 function initialToolId(): ToolId {
   try {
@@ -61,9 +85,19 @@ function App() {
   const [railCollapsed, setRailCollapsed] = useState(
     () => localStorage.getItem('toolbox.railCollapsed') === '1',
   )
+  const [focusMode, setFocusMode] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const virtualPrint = useVirtualPrint()
   const appConfig = useAppConfig()
+  const prefetchedRef = useRef(new Set<string>())
+
+  const prefetchTool = useCallback((id: ToolId) => {
+    if (id === 'virtual-print' || prefetchedRef.current.has(id)) return
+    prefetchedRef.current.add(id)
+    const load = PAGE_LOADERS[id]
+    if (!load) return
+    void load().catch(() => prefetchedRef.current.delete(id))
+  }, [])
 
   const orderedTools = toolOrder
     .map((id) => TOOLS.find((tool) => tool.id === id))
@@ -85,7 +119,7 @@ function App() {
     }
     media.addEventListener('change', handleChange)
     return () => media.removeEventListener('change', handleChange)
-  }, [])
+  }, [activeToolId])
 
   useEffect(() => {
     document.title = activeTool.name
@@ -105,6 +139,34 @@ function App() {
   }, [railCollapsed])
 
   useEffect(() => {
+    let cancelled = false
+    let timer: number | undefined
+    let idleId: number | undefined
+    const ids = Object.keys(PAGE_LOADERS) as Array<Exclude<ToolId, 'virtual-print'>>
+    let index = 0
+    const schedule = () => {
+      if (cancelled || index >= ids.length) return
+      const run = () => {
+        if (cancelled) return
+        prefetchTool(ids[index])
+        index += 1
+        timer = window.setTimeout(schedule, 120)
+      }
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(run, { timeout: 1500 })
+      } else {
+        timer = window.setTimeout(run, 800)
+      }
+    }
+    timer = window.setTimeout(schedule, 500)
+    return () => {
+      cancelled = true
+      if (timer !== undefined) window.clearTimeout(timer)
+      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId)
+    }
+  }, [prefetchTool])
+
+  useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (document.querySelector('dialog[open]')) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -112,10 +174,19 @@ function App() {
         setPaletteOpen((open) => !open)
       }
       if (event.key === 'Escape') setPaletteOpen(false)
+      if (isEditableTarget(event.target)) return
+      const mod = event.metaKey || event.ctrlKey
+      if (mod && !event.altKey && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        window.dispatchEvent(new CustomEvent(event.shiftKey ? 'toolbox:redo' : 'toolbox:undo', { detail: { scope: activeToolId } }))
+      } else if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        window.dispatchEvent(new CustomEvent('toolbox:redo', { detail: { scope: activeToolId } }))
+      }
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [activeToolId])
 
   const pages = {
     'doc-rename': <DocRenamePage />,
@@ -134,7 +205,7 @@ function App() {
   }
 
   return (
-    <div className={`app-shell${railCollapsed ? ' is-rail-collapsed' : ''}`}>
+    <div className={`app-shell${railCollapsed ? ' is-rail-collapsed' : ''}${focusMode ? ' is-focus-mode' : ''}`}>
       <ToolRail
         tools={orderedTools}
         activeToolId={activeTool.id}
@@ -149,14 +220,22 @@ function App() {
         onCollapse={() => setRailCollapsed(true)}
         onExpand={() => setRailCollapsed(false)}
         onOpenPalette={() => setPaletteOpen(true)}
+        onPrefetch={prefetchTool}
       />
 
       {visited.map(id => (
         <main key={id} hidden={activeToolId !== id} className="workspace" data-tool={id}>
-          {pages[id]}
+          <Suspense fallback={<PageLoading />}>{pages[id]}</Suspense>
         </main>
       ))}
       <WorkspaceEvents active={activeToolId} select={selectTool} />
+      <TaskFeedbackBridge />
+
+      <button className="focus-toggle" type="button" onClick={() => setFocusMode((value) => !value)}
+        aria-pressed={focusMode} title={focusMode ? '退出专注模式' : '进入专注模式'}>
+        {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        <span>{focusMode ? '退出专注' : '专注'}</span>
+      </button>
 
       {isVirtualPrint && <RunReport vm={virtualPrint} />}
       {isVirtualPrint && <HistoryPanel vm={virtualPrint} />}

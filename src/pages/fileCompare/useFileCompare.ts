@@ -1,5 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { PdfFileInfo } from '../../shared/types'
+import { useFileDrop } from '../../hooks/useFileQueue'
+import { useToolTask } from '../../hooks/useToolTask'
+import { useBatchSlot } from '../../hooks/useBatchSlot'
+import { shouldUseConservativeOcr } from '../../lib/device'
 import { compareDocuments } from './lib/align'
 import {
   addCalibrationRule,
@@ -40,6 +44,7 @@ export interface FileCompareModel {
   fileB: SourceDoc | null
   result: CompareResult | null
   running: boolean
+  cancelled: boolean
   progress: CompareProgress | null
   error: string
   layout: CompareLayout
@@ -60,6 +65,8 @@ export interface FileCompareModel {
   exactCount: number
   ocrCount: number
   pendingOcrCount: number
+  lowConfidenceCount: number
+  uncertainMatchCount: number
   suppressFixedSymbolDiffs: boolean
   suppressScope: 'remember' | 'session'
   revealSuppressed: boolean
@@ -72,6 +79,7 @@ export interface FileCompareModel {
   pickPair: () => Promise<void>
   swap: () => Promise<void>
   rerun: () => Promise<void>
+  cancel: () => void
   reset: () => void
   setLayout: (layout: CompareLayout) => void
   setFilter: (filter: DiffFilter) => void
@@ -89,6 +97,7 @@ export interface FileCompareModel {
 
 const LAYOUT_KEY = 'toolbox.compareLayout'
 const SUPPRESS_FIXED_SYMBOL_KEY = 'toolbox.compareSuppressFixedSymbol'
+const SERIAL_COMPARE_BYTES = 80 * 1024 * 1024
 
 function initialLayout(): CompareLayout {
   try {
@@ -124,6 +133,7 @@ export function useFileCompare(): FileCompareModel {
   const [fileB, setFileB] = useState<SourceDoc | null>(null)
   const [result, setResult] = useState<CompareResult | null>(null)
   const [running, setRunning] = useState(false)
+  const [cancelled, setCancelled] = useState(false)
   const [progress, setProgress] = useState<CompareProgress | null>(null)
   const [error, setError] = useState('')
   const [layout, setLayoutState] = useState<CompareLayout>(initialLayout)
@@ -141,12 +151,14 @@ export function useFileCompare(): FileCompareModel {
   const [page, setPageState] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [focusToken, setFocusToken] = useState(0)
+  const { slot, controls } = useBatchSlot()
   const runIdRef = useRef(0)
 
   const runCompare = useCallback(async (a: SourceDoc, b: SourceDoc) => {
     const runId = ++runIdRef.current
     const current = () => runIdRef.current === runId
     setRunning(true)
+    setCancelled(false)
     setError('')
     setResult(null)
     docsRef.current = null
@@ -158,14 +170,35 @@ export function useFileCompare(): FileCompareModel {
     setPageState(1)
     setProgress({ phase: 'read', label: '读取并解析两份文件', done: 0, total: 1 })
     try {
-      const [resultA, resultB] = await Promise.allSettled([
-        extractDocument(a.bytes, a, (next) => {
+      if (!await slot.enter()) return
+      const extractA = () => extractDocument(
+        a.bytes,
+        a,
+        (next) => {
           if (current()) setProgress({ ...next, label: `A · ${next.label}` })
-        }),
-        extractDocument(b.bytes, b, (next) => {
+        },
+        () => !current(),
+      )
+      const extractB = () => extractDocument(
+        b.bytes,
+        b,
+        (next) => {
           if (current()) setProgress({ ...next, label: `B · ${next.label}` })
-        }),
-      ])
+        },
+        () => !current(),
+      )
+      const settle = async (extract: () => Promise<DocumentData>): Promise<PromiseSettledResult<DocumentData>> =>
+        (await Promise.allSettled([extract()]))[0]
+      const serialExtraction = shouldUseConservativeOcr() || a.bytes.byteLength + b.bytes.byteLength >= SERIAL_COMPARE_BYTES
+      let resultA: PromiseSettledResult<DocumentData>
+      let resultB: PromiseSettledResult<DocumentData>
+      if (serialExtraction) {
+        resultA = await settle(extractA)
+        if (!current()) return
+        resultB = await settle(extractB)
+      } else {
+        [resultA, resultB] = await Promise.all([settle(extractA), settle(extractB)])
+      }
       if (!current()) return
       if (resultA.status === 'rejected') throw resultA.reason
       if (resultB.status === 'rejected') throw resultB.reason
@@ -189,17 +222,31 @@ export function useFileCompare(): FileCompareModel {
         setFocusToken((value) => value + 1)
       }
     } catch (cause) {
-      if (current()) setError(friendlyError(cause))
+      if (current()) {
+        const aborted = cause instanceof DOMException && cause.name === 'AbortError'
+        if (!aborted) setError(friendlyError(cause))
+      }
     } finally {
+      slot.finish()
       if (current()) {
         setRunning(false)
         setProgress(null)
       }
     }
-  }, [suppressFixedSymbolDiffs])
+  }, [slot, suppressFixedSymbolDiffs])
+
+  const cancelCompare = useCallback(() => {
+    if (!running) return
+    runIdRef.current += 1
+    slot.finish()
+    setRunning(false)
+    setProgress(null)
+    setCancelled(true)
+  }, [running, slot])
 
   const pickFile = useCallback(async (side: 'A' | 'B') => {
     if (running) return
+    setCancelled(false)
     let picked: PdfFileInfo[]
     try {
       picked = await window.pdfApi.pickFiles()
@@ -257,6 +304,7 @@ export function useFileCompare(): FileCompareModel {
 
   const pickPair = useCallback(async () => {
     if (running) return
+    setCancelled(false)
     let picked: PdfFileInfo[]
     try {
       picked = await window.pdfApi.pickFiles()
@@ -290,6 +338,7 @@ export function useFileCompare(): FileCompareModel {
 
   const swap = useCallback(async () => {
     if (running) return
+    setCancelled(false)
     if (fileA && fileB) {
       setFileA(fileB)
       setFileB(fileA)
@@ -320,6 +369,37 @@ export function useFileCompare(): FileCompareModel {
     await runCompare(fileA, fileB)
   }, [fileA, fileB, running, runCompare])
 
+  const receiveDrop = useCallback(async (incoming: PdfFileInfo[]) => {
+    if (running || !incoming.length) return
+    setCancelled(false)
+    try {
+      if (incoming.length >= 2) {
+        const [a, b] = await Promise.all([loadSource(incoming[0]), loadSource(incoming[1])])
+        setFileA(a)
+        setFileB(b)
+        setError('')
+        await runCompare(a, b)
+        return
+      }
+      const single = await loadSource(incoming[0])
+      let nextA = fileA
+      let nextB = fileB
+      if (!nextA) {
+        nextA = single
+        setFileA(single)
+      } else {
+        nextB = single
+        setFileB(single)
+      }
+      setError('')
+      if (nextA && nextB) await runCompare(nextA, nextB)
+    } catch (cause) {
+      setError(friendlyError(cause))
+    }
+  }, [fileA, fileB, running, runCompare])
+
+  useFileDrop('file-compare', running, receiveDrop, () => [fileA?.path, fileB?.path].filter((path): path is string => Boolean(path)))
+
   const reset = useCallback(() => {
     runIdRef.current += 1
     setFileA(null)
@@ -327,6 +407,7 @@ export function useFileCompare(): FileCompareModel {
     setResult(null)
     docsRef.current = null
     setRunning(false)
+    setCancelled(false)
     setProgress(null)
     setError('')
     setFilterState('all')
@@ -531,15 +612,29 @@ export function useFileCompare(): FileCompareModel {
   const exactCount = reportedDiffs.filter((diff) => !diff.hasOcr).length
   const ocrCount = reportedDiffs.filter((diff) => diff.hasOcr).length
   const pendingOcrCount = reportedDiffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id)).length
+  const lowConfidenceCount = reportedDiffs.filter((diff) => diff.lowConfidence).length
+  const uncertainMatchCount = reportedDiffs.filter((diff) => diff.matchUncertain).length
   const highlightedCount = reportedDiffs.filter((diff) => diff.highlighted).length
   const fixedSymbolCount = result ? effectiveDiffs.filter(isFixedSymbolDiff).length : 0
   const suppressedCount = suppressFixedSymbolDiffs ? fixedSymbolCount : 0
+
+  useToolTask('file-compare', {
+    queueState: controls.queueState,
+    running,
+    cancel: running ? cancelCompare : undefined,
+    done: progress?.done,
+    total: progress?.total,
+    detail: progress?.label ?? (cancelled ? '已取消比对' : undefined),
+    phase: running ? 'processing' : undefined,
+    outcome: cancelled ? 'cancelled' : error ? 'failed' : result ? 'success' : undefined,
+  })
 
   return {
     fileA,
     fileB,
     result,
     running,
+    cancelled,
     progress,
     error,
     layout,
@@ -560,6 +655,8 @@ export function useFileCompare(): FileCompareModel {
     exactCount,
     ocrCount,
     pendingOcrCount,
+    lowConfidenceCount,
+    uncertainMatchCount,
     suppressFixedSymbolDiffs,
     suppressScope,
     revealSuppressed,
@@ -572,6 +669,7 @@ export function useFileCompare(): FileCompareModel {
     pickPair,
     swap,
     rerun,
+    cancel: cancelCompare,
     reset,
     setLayout,
     setFilter,

@@ -24,9 +24,9 @@
   --color-float: #171a20;
   --color-sheet: #ffffff;
   --shadow-float: 0 20px 40px -24px rgba(0, 0, 0, 0.85);
-  --font-display: "SF Pro Display", "PingFang SC", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "SF Pro Text", "PingFang SC", ui-sans-serif, system-ui, sans-serif;
-  --font-outlier: "SF Mono", "IBM Plex Mono", ui-monospace, monospace;
+  --font-display: "SF Pro Display", "PingFang SC", "Segoe UI", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "SF Mono", "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --radius-card: 8px;
   --color-canvas: #0e1014;
   --color-dot: #282c35;
@@ -80,6 +80,45 @@
   grid-template-columns: 66px minmax(0, 1fr);
 }
 
+.app-shell.is-focus-mode {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
+.app-shell.is-focus-mode .tool-rail {
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.app-shell.is-focus-mode .vp-settings,
+.app-shell.is-focus-mode .wm-settings {
+  display: none;
+}
+
+.focus-toggle {
+  position: fixed;
+  z-index: var(--z-raised);
+  right: 14px;
+  bottom: 46px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: color-mix(in oklab, var(--color-float) 92%, transparent);
+  color: var(--color-muted);
+  box-shadow: var(--shadow-float);
+  cursor: pointer;
+  font-size: 11px;
+  backdrop-filter: blur(8px);
+}
+.focus-toggle:hover, .focus-toggle[aria-pressed=true] { color: var(--color-accent); border-color: var(--color-focus); }
+
 .workspace {
   grid-column: 2;
   grid-row: 1;
@@ -87,6 +126,29 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+.workspace-loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--color-muted);
+  font-size: 12.5px;
+}
+
+.workspace-loading-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-rule);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: workspace-spin 0.9s linear infinite;
+}
+
+@keyframes workspace-spin {
+  to { transform: rotate(360deg); }
 }
 
 .blank-page {

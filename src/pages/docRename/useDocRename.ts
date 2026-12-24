@@ -106,13 +106,14 @@ export function useDocRename(): DocRenameModel {
   const pending = files.filter(file => !completedPaths.has(file.path))
   useFileDrop('doc-rename', running || history.undoing, incoming => {
     if (incoming.length) applySelection({ folderPath: parentDir(incoming[0].path), files: incoming }, '已追加拖入的文档')
-  })
+  }, () => files.map((file) => file.path))
   async function retry() {
     await start(lastQr, files.filter(item => failedPaths.includes(item.path)))
   }
   useToolTask('doc-rename', {
     ...controls,
     running, done: progress.done, total: progress.total, detail: progress.current,
+    phase: running ? 'processing' : undefined,
     cancel: stop, retry: failedPaths.length ? retry : undefined,
     outcome: cancelled ? 'cancelled' : stageError ? 'failed' :
       rows.some(row => !row.success) ? rows.some(row => row.success) ? 'partial' : 'failed' : 'success',

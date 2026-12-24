@@ -4,6 +4,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import jsQR from 'jsqr'
 import type { DocLine, OcrPage, PageData } from './types'
 import { normalizeCjkText } from './cjk'
+import { setOcrBooting } from '../../../lib/ocrStatus'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 
@@ -140,6 +141,10 @@ let ocrWorkerPromise: Promise<Awaited<ReturnType<typeof importWorker>>> | null =
 async function importWorker() {
   const { createWorker } = await import('tesseract.js')
   return createWorker('chi_sim', 1, {
+    workerPath: './tesseract/worker.min.js',
+    corePath: './tesseract/core',
+    langPath: './tesseract/lang',
+    workerBlobURL: false,
     logger: () => undefined,
   })
 }
@@ -186,10 +191,15 @@ export async function ocrPdfPages(
   window.clearTimeout(idle)
   const scale = OCR_DPI / 72
   if (!ocrWorkerPromise) {
-    ocrWorkerPromise = importWorker().catch((error) => {
-      ocrWorkerPromise = null
-      throw error
-    })
+    setOcrBooting('tesseract', true)
+    ocrWorkerPromise = importWorker()
+      .catch((error) => {
+        ocrWorkerPromise = null
+        throw error
+      })
+      .finally(() => {
+        setOcrBooting('tesseract', false)
+      })
   }
   const worker = await withCancel(ocrWorkerPromise, shouldStop)
   const results: OcrPage[] = []

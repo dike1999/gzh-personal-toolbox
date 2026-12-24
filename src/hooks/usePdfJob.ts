@@ -67,6 +67,7 @@ export function usePdfJob(
     ...controls, running, cancel, retry: result?.failed ? retry : undefined,
     done: progress?.done ?? (result ? result.total - (result.cancelled ?? 0) : 0),
     total: progress?.total ?? result?.total,
+    phase: progress ? progress.phase === 'inspect' ? 'inspecting' : 'writing' : running ? 'preparing' : undefined,
     detail: progress ? formatProgress(progress, controls.queueState) + ' ' + progress.currentName : result ?
       `成功 ${result.succeeded}，失败 ${result.failed}，取消 ${result.cancelled ?? 0}` : undefined,
     outcome: !result ? 'failed' : result.cancelled ? 'cancelled' :

@@ -60,7 +60,7 @@ function charsOf(text) {
   return Array.from(text).map((ch) => ({ ch, box: { x0: 0, y0: 0, x1: 1, y1: 1 } }))
 }
 
-function makeDiff(id, { isFilled = true, type = '文字不符', hasOcr = false, page = 1 } = {}) {
+function makeDiff(id, { isFilled = true, type = '文字不符', hasOcr = false, matchUncertain = false, page = 1 } = {}) {
   return {
     id,
     page,
@@ -69,6 +69,7 @@ function makeDiff(id, { isFilled = true, type = '文字不符', hasOcr = false, 
     isFilled,
     highlighted: false,
     hasOcr,
+    matchUncertain,
     aText: '',
     bText: '',
     aSpans: [],
@@ -99,13 +100,15 @@ test('筛选支持全部、填写、表单固定、精确与待复核', () => {
     makeDiff('filled'),
     makeDiff('fixed', { isFilled: false }),
     makeDiff('ocr', { hasOcr: true }),
+    makeDiff('uncertain', { matchUncertain: true }),
   ]
   const reviewed = new Set(['ocr'])
-  assert.deepEqual(filterDiffs('all', diffs, reviewed).map((diff) => diff.id), ['filled', 'fixed', 'ocr'])
-  assert.deepEqual(filterDiffs('filled', diffs, reviewed).map((diff) => diff.id), ['filled', 'ocr'])
+  assert.deepEqual(filterDiffs('all', diffs, reviewed).map((diff) => diff.id), ['filled', 'fixed', 'ocr', 'uncertain'])
+  assert.deepEqual(filterDiffs('filled', diffs, reviewed).map((diff) => diff.id), ['filled', 'ocr', 'uncertain'])
   assert.deepEqual(filterDiffs('fixed', diffs, reviewed).map((diff) => diff.id), ['fixed'])
-  assert.deepEqual(filterDiffs('exact', diffs, reviewed).map((diff) => diff.id), ['filled', 'fixed'])
+  assert.deepEqual(filterDiffs('exact', diffs, reviewed).map((diff) => diff.id), ['filled', 'fixed', 'uncertain'])
   assert.deepEqual(filterDiffs('pending', diffs, reviewed).map((diff) => diff.id), [])
+  assert.deepEqual(filterDiffs('uncertain', diffs, reviewed).map((diff) => diff.id), ['uncertain'])
 })
 
 test('角色校正与页码统计', () => {
@@ -283,4 +286,44 @@ test('OCR 标签搭配文本层数值时，差值不标记为图片识别', () =
   const pairedOcr = ocrFields.find((field) => field.text === ocrValue.text)
   assert.ok(pairedOcr)
   assert.equal(pairedOcr.hasOcr, true)
+})
+
+test('页面插入后按内容对齐，后续页面不整体错位', () => {
+  const makePage = (text) => pageData([run(text, text, [60, 100, 260, 112])])
+  const docA = {
+    name: 'a.pdf', path: '/a.pdf', pages: [makePage('第一张'), makePage('第二张')],
+  }
+  const docB = {
+    name: 'b.pdf', path: '/b.pdf', pages: [makePage('第一张'), makePage('插入页'), makePage('第二张')],
+  }
+  const result = compareDocuments(docA, docB)
+  assert.deepEqual(result.pageNumbersA, [1, null, 2])
+  assert.deepEqual(result.pageNumbersB, [1, 2, 3])
+  assert.equal(result.diffs.filter((diff) => diff.location === '第 3 页').length, 0)
+})
+
+test('低置信度 OCR 差异进入低置信度标记', () => {
+  const lowA = run('a', 'Alpha', [100, 100, 180, 112], 'ocr')
+  lowA.score = 0.4
+  const highB = run('b', 'Beta', [100, 100, 180, 112], 'ocr')
+  const result = compareDocuments(docData([lowA]), docData([highB]))
+  assert.equal(result.diffs.length, 1)
+  assert.equal(result.diffs[0].lowConfidence, true)
+  assert.equal(result.diffs[0].matchUncertain, false)
+  assert.match(result.diffs[0].reason, /置信度偏低/)
+})
+
+test('候选字段位置接近时显式标记匹配待确认', () => {
+  const labelA = run('label-a', '名称:', [40, 100, 90, 112])
+  const valueA = run('value-a', 'Alpha', [100, 100, 150, 112])
+  const labelB1 = run('label-b1', '名称:', [40, 100, 90, 112])
+  const valueB1 = run('value-b1', 'Alphb', [100, 100, 150, 112])
+  const labelB2 = run('label-b2', '名称:', [45, 100, 95, 112])
+  const valueB2 = run('value-b2', 'Alphc', [105, 100, 155, 112])
+  const result = compareDocuments(
+    docData([labelA, valueA]),
+    docData([labelB1, valueB1, labelB2, valueB2]),
+  )
+  assert.ok(result.diffs.some((diff) => diff.matchUncertain))
+  assert.ok(result.diffs.filter((diff) => diff.matchUncertain).every((diff) => /匹配关系需人工确认/.test(diff.reason)))
 })

@@ -2,6 +2,8 @@ import PdfStatus from '../../../components/PdfStatus'
 import { AlertTriangle, Check, Copy, FileText, FolderOpen, Printer, RotateCcw, Save, SlidersHorizontal } from 'lucide-react'
 import type { VirtualPrintModel } from '../useVirtualPrint'
 import './PrintSettings.css'
+import ParameterPresets from '../../../components/ParameterPresets'
+import type { PrintPreset } from '../useVirtualPrint'
 
 export default function PrintSettings({ vm }: { vm: VirtualPrintModel }) {
   const { files, previewFile, running, progress, suffix, outputDir } = vm
@@ -13,6 +15,13 @@ export default function PrintSettings({ vm }: { vm: VirtualPrintModel }) {
     <section className="vp-settings" aria-label="打印设置">
       <h2><SlidersHorizontal size={17} />打印设置</h2>
       <div className="vp-fields">
+        <ParameterPresets<PrintPreset>
+          storageKey="toolbox.presets.virtual-print"
+          value={{ outputMode: vm.outputMode, suffix: vm.suffix, outputDir: vm.outputDir, openAfterSave: vm.openAfterSave }}
+          onApply={vm.applyPreset}
+          disabled={running}
+          label="打印参数预设"
+        />
         <div className="vp-field">
           <span>保存方式</span>
           <div className="vp-modes" role="group" aria-label="保存方式">

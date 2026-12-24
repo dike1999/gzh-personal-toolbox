@@ -1,6 +1,6 @@
 import type { DiffItem } from '../types'
 
-export type DiffFilter = 'all' | 'filled' | 'fixed' | 'exact' | 'pending'
+export type DiffFilter = 'all' | 'filled' | 'fixed' | 'exact' | 'pending' | 'uncertain'
 
 export function isFixedSymbolDiff(diff: DiffItem): boolean {
   return !diff.isFilled && diff.type === '空格符号不符'
@@ -18,6 +18,7 @@ export function filterDiffs(
   if (filter === 'all') return diffs
   if (filter === 'exact') return diffs.filter((diff) => !diff.hasOcr)
   if (filter === 'pending') return diffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id))
+  if (filter === 'uncertain') return diffs.filter((diff) => diff.matchUncertain)
   return diffs.filter((diff) => (filter === 'filled' ? diff.isFilled : !diff.isFilled))
 }
 

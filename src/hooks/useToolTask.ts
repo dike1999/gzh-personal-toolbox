@@ -6,6 +6,11 @@ export const taskLabels = {
   cancelled: '已取消', warning: '需检查', skipped: '已跳过',
 }
 export type TaskOutcome = Exclude<keyof typeof taskLabels, 'running'>
+export type TaskPhase = 'preparing' | 'inspecting' | 'processing' | 'writing' | 'cancelling' | 'awaiting'
+export const taskPhaseLabels: Record<TaskPhase, string> = {
+  preparing: '准备输入', inspecting: '预检中', processing: '当前文件处理中',
+  writing: '写出中', cancelling: '取消请求中', awaiting: '等待确认',
+}
 interface Controls {
   queueState?: 'active' | 'waiting' | 'paused' | 'idle'
   togglePause?: () => void
@@ -16,6 +21,7 @@ interface TaskState extends Controls {
   total?: number
   detail?: string
   outcome?: TaskOutcome
+  phase?: TaskPhase
   cancel?: () => void
   retry?: () => void
 }
@@ -26,6 +32,7 @@ export interface Task extends Controls {
   done?: number
   total?: number
   detail?: string
+  phase?: TaskPhase
   cancel?: () => void
   retry?: () => void
 }
@@ -82,7 +89,7 @@ export function clearTasks() {
 }
 
 export function useToolTask(tool: ToolId, status: TaskState) {
-  const { running, done, total, detail, outcome } = status
+  const { running, done, total, detail, outcome, phase } = status
   const { queueState, togglePause } = status
   const canCancel = !!status.cancel
   const canRetry = !!status.retry
@@ -101,7 +108,7 @@ export function useToolTask(tool: ToolId, status: TaskState) {
     const previous = snapshot.find(row => row.tool === tool && row.state === 'running')
     const state = running ? 'running' : outcome ?? 'success'
     const row: Task = {
-      tool, at: previous?.at ?? Date.now(), state, done, total, detail,
+      tool, at: previous?.at ?? Date.now(), state, done, total, detail, phase,
       queueState, togglePause: running ? togglePause : undefined,
       cancel: running && canCancel ? () => latest.current.cancel?.() : undefined,
       retry: !running && canRetry ? () => latest.current.retry?.() : undefined,
@@ -115,5 +122,5 @@ export function useToolTask(tool: ToolId, status: TaskState) {
       void saveTasks()
       notify(TOOLS.find(t => t.id === tool)?.name + ' · ' + taskLabels[state], tool)
     }
-  }, [tool, running, done, total, detail, outcome, canCancel, canRetry, queueState, togglePause])
+  }, [tool, running, done, total, detail, outcome, phase, canCancel, canRetry, queueState, togglePause])
 }

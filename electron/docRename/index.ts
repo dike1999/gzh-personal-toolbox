@@ -1,4 +1,4 @@
-import { allowedFile, allowedFolder, grantFile, grantFolder, handle } from '../access'
+import { allowedAnyFile, allowedFile, allowedFolder, grantFile, grantFolder, handle } from '../access'
 import { moveDocument } from '../rename/service'
 import { promises as fs } from 'node:fs'
 import http from 'node:http'
@@ -6,6 +6,7 @@ import https from 'node:https'
 import path from 'node:path'
 import { BrowserWindow, dialog, shell } from 'electron'
 import { Workbook } from 'exceljs'
+import { dialogDefaultPath, rememberDialogDir } from '../dialogDir'
 import type {
   RenameItemResult,
   DocRenameFileInfo,
@@ -345,6 +346,7 @@ export function registerDocRenameIpc(): void {
       title: '选择 PDF / Word 文件（可多选）',
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'PDF / Word', extensions: ['pdf', 'docx'] }],
+      defaultPath: await dialogDefaultPath('doc-rename-files'),
     }
     const parent = BrowserWindow.fromWebContents(event.sender)
     const result = parent
@@ -353,6 +355,7 @@ export function registerDocRenameIpc(): void {
     if (result.canceled || !result.filePaths.length) {
       return { canceled: true, folderPath: '', files: [] }
     }
+    void rememberDialogDir('doc-rename-files', path.dirname(result.filePaths[0]))
     const files = await Promise.all(
       result.filePaths.map(async (filePath) => {
         await grantFile(filePath)
@@ -377,6 +380,7 @@ export function registerDocRenameIpc(): void {
     const options: Electron.OpenDialogOptions = {
       title: '选择包含 PDF / Word 的文件夹（含子文件夹）',
       properties: ['openDirectory'],
+      defaultPath: await dialogDefaultPath('doc-rename-folder'),
     }
     const parent = BrowserWindow.fromWebContents(event.sender)
     const result = parent
@@ -387,6 +391,7 @@ export function registerDocRenameIpc(): void {
       return { canceled: true, folderPath: '', files: [] }
     }
     await grantFolder(folderPath)
+    void rememberDialogDir('doc-rename-folder', folderPath)
     return { canceled: false, folderPath, files: await collectFiles(folderPath) }
   })
 
@@ -499,7 +504,7 @@ export function registerDocRenameIpc(): void {
   )
 
   handle('doc-rename:show-in-folder', async (_event, targetPath: unknown) => {
-    if (typeof targetPath === 'string' && targetPath) shell.showItemInFolder(targetPath)
+    if (typeof targetPath === 'string' && await allowedAnyFile(targetPath)) shell.showItemInFolder(targetPath)
   })
 
   handle('doc-rename:abort-fetch', () => {

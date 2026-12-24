@@ -331,11 +331,23 @@ export interface DocRenameApi {
   showInFolder: (targetPath: string) => Promise<void>
 }
 
+export interface TaskFeedbackState {
+  running: boolean
+  progress: number | null
+}
+
+export interface TaskCompleteFeedback {
+  title: string
+  body?: string
+}
+
 export interface WorkspaceApi {
   getHistory: (key: string) => Promise<string>
   setHistory: (key: string, content: string) => Promise<void>
   readDrop: (paths: string[], documents: boolean) => Promise<PdfFileInfo[]>
   cancelLocal: (kind: 'sp-archive' | 'email-draft') => Promise<void>
+  setTaskFeedback: (state: TaskFeedbackState) => Promise<void>
+  notifyTaskComplete: (feedback: TaskCompleteFeedback) => Promise<void>
 }
 
 export interface LocalPathPickResult {

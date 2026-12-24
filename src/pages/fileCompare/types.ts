@@ -68,6 +68,7 @@ export interface FieldModel {
   role: 'value' | 'fixed'
   hasOcr: boolean
   valueStart: number
+  ocrScore: number
 }
 
 export interface CheckboxField {
@@ -78,6 +79,7 @@ export interface CheckboxField {
   label: string
   hasOcr: boolean
   role: 'value' | 'fixed'
+  ocrScore: number
 }
 
 export interface FieldRegion {
@@ -127,6 +129,8 @@ export interface DiffItem {
   isFilled: boolean
   highlighted: boolean
   hasOcr: boolean
+  lowConfidence?: boolean
+  matchUncertain?: boolean
   aText: string
   bText: string
   aSpans: DiffSpan[]
@@ -146,6 +150,8 @@ export interface CompareResult {
   pageCountB: number
   pageSizesA: Array<{ width: number; height: number }>
   pageSizesB: Array<{ width: number; height: number }>
+  pageNumbersA: Array<number | null>
+  pageNumbersB: Array<number | null>
   highlightsA: Box[][]
   highlightsB: Box[][]
   fieldRegionsA: FieldRegion[][]

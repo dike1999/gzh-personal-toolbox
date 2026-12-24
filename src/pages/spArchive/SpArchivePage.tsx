@@ -3,12 +3,17 @@ import { useSpArchive } from './useSpArchive'
 import SpArchiveToolbar from './components/SpArchiveToolbar'
 import SpArchiveTable from './components/SpArchiveTable'
 import RunTimeline from '../../components/RunTimeline'
+import { useToolShortcuts } from '../../hooks/useToolShortcuts'
 
 const BASE_STAGES = ['读取汇总', '本地存档', '打开浏览器', '项目上传', '回写结果']
 const BASE_IDS = ['read', 'archive', 'browser', 'upload', 'writeback']
 
 export default function SpArchivePage() {
   const model = useSpArchive()
+  useToolShortcuts('sp-archive', {
+    start: model.running ? undefined : model.run,
+    cancel: model.running ? model.cancel : undefined,
+  })
   const stats = model.result?.stats
   const stages = model.enableUpload
     ? BASE_STAGES

@@ -27,11 +27,13 @@ class BatchSlot {
     this.state = status
     this.publish(status)
   }
-  private release() {
+  private releaseOwner() {
     if (owner === this) owner = undefined
+    advance()
+  }
+  private removeFromQueue() {
     const index = queue.indexOf(this)
     if (index >= 0) queue.splice(index, 1)
-    advance()
   }
   activate() {
     this.update('active')
@@ -49,11 +51,11 @@ class BatchSlot {
     return this.checkpoint()
   }
   checkpoint(): Promise<boolean> {
-    if (this.state === 'paused') this.release()
+    if (this.state === 'active') return Promise.resolve(true)
     if (this.state === 'paused' || this.state === 'waiting') {
       return new Promise(resolve => { this.wake = resolve })
     }
-    return Promise.resolve(this.state === 'active')
+    return Promise.resolve(false)
   }
   toggle = () => {
     if (this.state === 'paused') {
@@ -67,13 +69,14 @@ class BatchSlot {
       this.update('paused')
       if (this.kind) {
         void window.pdfApi.pauseBatch(this.kind, true).then(() => {
-          if (this.state === 'paused') this.release()
+          if (this.state === 'paused') this.releaseOwner()
         }).catch(() => { this.update('active'); notify('暂停失败') })
-      }
+      } else this.releaseOwner()
     }
   }
   finish = () => {
-    this.release()
+    this.releaseOwner()
+    this.removeFromQueue()
     this.started = false
     this.update('idle')
     this.wake?.(false)

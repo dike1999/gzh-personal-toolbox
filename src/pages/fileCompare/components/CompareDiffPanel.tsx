@@ -31,7 +31,7 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
     <section className={`cmp-diff-panel${collapsed ? ' is-collapsed' : ''}`} aria-label="差异清单">
       <header className="cmp-diff-head">
         <div className="cmp-diff-title">
-          <strong>差异清单</strong>
+          <strong title="快捷键：J/K 或 Alt+↑/↓ 切换上下条差异">差异清单</strong>
           <span className="cmp-diff-stat is-filled" title="填写内容：浅蓝底行">填写内容 {model.filledCount}</span>
           <span className="cmp-diff-stat is-fixed" title="表单固定：浅灰底行">表单固定 {model.fixedCount}</span>
           {model.highlightedCount > 0 && (
@@ -49,12 +49,15 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
               </button>
             </>
           )}
+          {model.uncertainMatchCount > 0 && (
+            <span className="cmp-diff-note" title="字段候选位置接近，建议优先人工确认">匹配待确认 {model.uncertainMatchCount}</span>
+          )}
           {result.ocrRegions > 0 && (
             <span
               className="cmp-diff-note"
               title={`本地 OCR 识别 ${result.ocrRegions} 行图片文字；图片识别差异 ${model.ocrCount} 项，其中待复核 ${model.pendingOcrCount} 项；双边均为图片识别的字段忽略纯空格差异`}
             >
-              OCR {result.ocrRegions}
+              OCR {result.ocrRegions}{model.lowConfidenceCount ? ` · 低置信度 ${model.lowConfidenceCount}` : ''}
             </span>
           )}
         </div>
@@ -130,6 +133,16 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                 待复核 {model.pendingOcrCount}
               </button>
             )}
+            {model.uncertainMatchCount > 0 && (
+              <button
+                className={model.filter === 'uncertain' ? 'is-active' : ''}
+                aria-pressed={model.filter === 'uncertain'}
+                title="仅看字段候选位置接近、需要人工确认的差异"
+                onClick={() => model.setFilter('uncertain')}
+              >
+                匹配待确认 {model.uncertainMatchCount}
+              </button>
+            )}
           </div>
           <button
             className="cmp-collapse-btn"
@@ -163,6 +176,8 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                         : '内容一致，未发现差异项'
                       : model.filter === 'pending' && model.pendingOcrCount === 0
                         ? '图片识别差异已全部核对'
+                        : model.filter === 'uncertain' && model.uncertainMatchCount === 0
+                          ? '没有需要确认的字段匹配'
                         : '当前筛选条件下没有差异项'}
                   </td>
                 </tr>
@@ -219,6 +234,7 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                               >
                                 OCR
                               </span>
+                              {item.lowConfidence && <span className="cmp-badge is-ocr-low" title="OCR 置信度偏低，建议优先对照原图复核">低置信度</span>}
                               <button
                                 type="button"
                                 className={`cmp-review-btn${reviewed ? ' is-done' : ''}`}
@@ -236,6 +252,7 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                               </button>
                             </>
                           )}
+                          {item.matchUncertain && <span className="cmp-badge is-match-uncertain" title="字段候选位置接近，建议优先人工确认">匹配待确认</span>}
                         </div>
                       </td>
                       <td className="cmp-col-compare">

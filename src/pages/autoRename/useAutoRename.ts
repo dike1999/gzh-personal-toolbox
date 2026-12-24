@@ -289,7 +289,7 @@ export function useAutoRename(): AutoRenameModel {
     setCancelled(false)
     setError('')
   }
-  useFileDrop('auto-rename', running || history.undoing, incoming => append(incoming))
+  useFileDrop('auto-rename', running || history.undoing, incoming => append(incoming), () => files.map((file) => file.path))
 
   async function pickFiles() {
     append(await window.pdfApi.pickFiles())
@@ -410,6 +410,7 @@ export function useAutoRename(): AutoRenameModel {
   useToolTask('auto-rename', {
     ...controls,
     running, ...progress, cancel,
+    phase: checking ? 'inspecting' : running ? 'processing' : undefined,
     outcome: cancelled ? 'cancelled' : result?.failed ? result.renamed ? 'partial' : 'failed' : 'success',
     retry: result?.failed ? retry : undefined,
   })

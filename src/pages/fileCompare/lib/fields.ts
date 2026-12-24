@@ -14,6 +14,7 @@ interface Segment {
   chars: CharBox[]
   box: Box
   hasOcr: boolean
+  ocrScore: number
 }
 
 interface Block {
@@ -22,6 +23,7 @@ interface Block {
   chars: CharBox[]
   box: Box
   hasOcr: boolean
+  ocrScore: number
 }
 
 interface LabeledField {
@@ -208,6 +210,7 @@ function buildSegments(runs: TextRun[]): Segment[] {
       target.chars.push(...runChars(run))
       target.box = unionBox(target.box, run.box)
       target.hasOcr = target.hasOcr || run.source === 'ocr'
+      target.ocrScore = Math.min(target.ocrScore, run.source === 'ocr' ? run.score : 1)
     } else {
       segments.push({
         runs: [run],
@@ -215,6 +218,7 @@ function buildSegments(runs: TextRun[]): Segment[] {
         chars: runChars(run),
         box: { ...run.box },
         hasOcr: run.source === 'ocr',
+        ocrScore: run.source === 'ocr' ? run.score : 1,
       })
     }
   }
@@ -282,6 +286,7 @@ function buildBlocks(page: PageData, segments: Segment[]): Block[] {
       target.chars.push(...segment.chars)
       target.box = unionBox(target.box, segment.box)
       target.hasOcr = target.hasOcr || segment.hasOcr
+      target.ocrScore = Math.min(target.ocrScore, segment.ocrScore)
     } else {
       blocks.push({
         segments: [segment],
@@ -289,6 +294,7 @@ function buildBlocks(page: PageData, segments: Segment[]): Block[] {
         chars: segment.chars.slice(),
         box: { ...segment.box },
         hasOcr: segment.hasOcr,
+        ocrScore: segment.ocrScore,
       })
     }
   }
@@ -594,6 +600,7 @@ export function buildPageFields(page: PageData): PageFields {
       text: valueText,
       role: 'value',
       hasOcr: pair.valueRun.source === 'ocr',
+      ocrScore: pair.valueRun.source === 'ocr' ? pair.valueRun.score : 1,
       labelHasOcr: pair.labelRun.source === 'ocr',
       valueStart: 0,
     })
@@ -621,6 +628,7 @@ export function buildPageFields(page: PageData): PageFields {
         text: block.text,
         role,
         hasOcr: block.hasOcr,
+        ocrScore: block.ocrScore,
         labelHasOcr: block.hasOcr,
         valueStart: inline.valueStart,
       })
@@ -643,6 +651,7 @@ export function buildPageFields(page: PageData): PageFields {
         text: trimmedText,
         role: resolved.role,
         hasOcr: block.hasOcr,
+        ocrScore: block.ocrScore,
         valueStart: 0,
       })
       continue
@@ -657,6 +666,7 @@ export function buildPageFields(page: PageData): PageFields {
       text: block.text,
       role: resolved.role,
       hasOcr: block.hasOcr,
+      ocrScore: block.ocrScore,
       valueStart: 0,
     })
   }
@@ -680,6 +690,7 @@ export function buildPageFields(page: PageData): PageFields {
       label,
       hasOcr: sameRow.some((run) => run.source === 'ocr') || hasOcrInRange(allRuns, checkbox.box),
       role: 'value',
+      ocrScore: sameRow.filter((run) => run.source === 'ocr').reduce((score, run) => Math.min(score, run.score), 1),
     }
   })
 

@@ -8,9 +8,15 @@ import RenamePreviewTable from './components/RenamePreviewTable'
 import RenameRuleEditor from './components/RenameRuleEditor'
 import RenameSmartPanel from './components/RenameSmartPanel'
 import RenameTemplateBar from './components/RenameTemplateBar'
+import { useToolShortcuts } from '../../hooks/useToolShortcuts'
 
 export default function AutoRenamePage() {
   const model = useAutoRename()
+  useToolShortcuts('auto-rename', {
+    open: model.running ? undefined : model.pickFiles,
+    start: model.running || model.checking ? undefined : model.execute,
+    cancel: model.running ? model.cancel : undefined,
+  })
   const changedRows = model.preview.filter((row) => row.changed)
   const executable = changedRows.filter((row) => model.selected[row.from] && !model.conflicts[row.from]).length
 

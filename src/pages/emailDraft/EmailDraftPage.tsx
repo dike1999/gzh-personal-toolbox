@@ -3,6 +3,7 @@ import { useEmailDraft } from './useEmailDraft'
 import EmailDraftToolbar from './components/EmailDraftToolbar'
 import EmailDraftTable from './components/EmailDraftTable'
 import RunTimeline from '../../components/RunTimeline'
+import { useToolShortcuts } from '../../hooks/useToolShortcuts'
 
 const STAGE_DEFS: Array<[string, string]> = [
   ['download', '导出报表'],
@@ -15,6 +16,10 @@ const STAGE_DEFS: Array<[string, string]> = [
 
 export default function EmailDraftPage() {
   const model = useEmailDraft()
+  useToolShortcuts('email-draft', {
+    start: model.running ? undefined : model.run,
+    cancel: model.running ? model.cancel : undefined,
+  })
   const stats = model.result?.stats
   const visibleStages = STAGE_DEFS.filter(([id]) => {
     if (id === 'download') return model.downloadTracking

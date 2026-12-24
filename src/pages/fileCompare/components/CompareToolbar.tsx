@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Files, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Files, RefreshCw, Square, Trash2 } from 'lucide-react'
 import type { FileCompareModel } from '../useFileCompare'
 import CompareFileCard from './CompareFileCard'
 import './CompareToolbar.css'
@@ -19,8 +19,9 @@ export default function CompareToolbar({ model }: { model: FileCompareModel }) {
       : '内容一致'
   const chipTitleParts: string[] = []
   if (reportedCount && model.ocrCount > 0) {
-    chipTitleParts.push(`精确文本 ${model.exactCount} 项；图片识别 ${model.ocrCount} 项，其中待复核 ${model.pendingOcrCount} 项`)
+    chipTitleParts.push(`精确文本 ${model.exactCount} 项；图片识别 ${model.ocrCount} 项，其中待复核 ${model.pendingOcrCount} 项${model.lowConfidenceCount ? `；低置信度 ${model.lowConfidenceCount} 项` : ''}`)
   }
+  if (model.uncertainMatchCount) chipTitleParts.push(`字段匹配待确认 ${model.uncertainMatchCount} 项`)
   if (model.suppressedCount > 0) {
     chipTitleParts.push(
       model.revealSuppressed
@@ -68,12 +69,23 @@ export default function CompareToolbar({ model }: { model: FileCompareModel }) {
               {chipText}
             </span>
           )}
-          <button className="cmp-btn cmp-btn-primary" onClick={model.pickPair} disabled={model.running}>
+          {model.running && (
+            <button className="cmp-btn" onClick={model.cancel} title="取消比对（Esc）">
+              <Square size={12} />
+              取消比对
+            </button>
+          )}
+          <button
+            className="cmp-btn cmp-btn-primary"
+            onClick={model.pickPair}
+            disabled={model.running}
+            title="选择两份文件（Ctrl+O）"
+          >
             <Files size={14} />
             选择两份文件
           </button>
           {result && (
-            <button className="cmp-btn" onClick={model.rerun} disabled={model.running}>
+            <button className="cmp-btn" onClick={model.rerun} disabled={model.running} title="重新比对（Ctrl+Enter）">
               <RefreshCw size={13} />
               重新比对
             </button>

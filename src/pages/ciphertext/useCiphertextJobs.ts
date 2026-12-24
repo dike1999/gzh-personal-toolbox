@@ -120,6 +120,7 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
   useToolTask('ciphertext', {
     ...controls,
     running, ...counts, detail: progress, outcome, cancel,
+    phase: cancelling ? 'cancelling' : running ? 'processing' : undefined,
     retry: files.some(file => file.status === 'error') ? retry : undefined,
   })
 

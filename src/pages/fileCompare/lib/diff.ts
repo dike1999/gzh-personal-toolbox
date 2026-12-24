@@ -23,6 +23,8 @@ export interface CompareMeta {
   isFilled: boolean
   highlighted: boolean
   hasOcr: boolean
+  lowConfidence?: boolean
+  matchUncertain?: boolean
   rectA?: Box
   rectB?: Box
   orderY: number
@@ -291,6 +293,8 @@ function describeReason(
   bText: string,
   location: string,
   hasOcr: boolean,
+  lowConfidence = false,
+  matchUncertain = false,
 ): string {
   let reason: string
   if (type === '漏填') {
@@ -320,6 +324,8 @@ function describeReason(
   if (hasOcr) {
     reason += '；含图片文字 OCR 识别结果，可能为识别误差，建议对照原图确认'
   }
+  if (lowConfidence) reason += '；OCR 置信度偏低，建议优先对照原图复核'
+  if (matchUncertain) reason += '；字段候选位置接近，当前匹配关系需人工确认'
   return reason
 }
 
@@ -458,11 +464,13 @@ export function compareCharText(
     isFilled,
     highlighted: meta.highlighted,
     hasOcr: meta.hasOcr,
+    lowConfidence: meta.lowConfidence,
+    matchUncertain: meta.matchUncertain,
     aText,
     bText,
     aSpans,
     bSpans,
-    reason: describeReason(type, aText, bText, meta.location, meta.hasOcr),
+    reason: describeReason(type, aText, bText, meta.location, meta.hasOcr, meta.lowConfidence, meta.matchUncertain),
     rectA: meta.rectA,
     rectB: meta.rectB,
     marksA,
@@ -503,11 +511,13 @@ export function missingFieldItem(
     isFilled: field.role === 'value',
     highlighted: meta.highlighted,
     hasOcr: meta.hasOcr,
+    lowConfidence: meta.lowConfidence,
+    matchUncertain: meta.matchUncertain,
     aText: side === 'A' ? text : '',
     bText: side === 'A' ? '' : text,
     aSpans: side === 'A' ? spans : [],
     bSpans: side === 'B' ? spans : [],
-    reason: describeReason(type, side === 'A' ? text : '', side === 'B' ? text : '', meta.location, meta.hasOcr),
+    reason: describeReason(type, side === 'A' ? text : '', side === 'B' ? text : '', meta.location, meta.hasOcr, meta.lowConfidence, meta.matchUncertain),
     rectA: side === 'A' ? field.box : undefined,
     rectB: side === 'B' ? field.box : undefined,
     marksA: side === 'A' ? marks : [],
@@ -534,13 +544,16 @@ export function checkboxDiffItem(
     isFilled: meta.isFilled,
     highlighted: meta.highlighted,
     hasOcr: meta.hasOcr,
+    lowConfidence: meta.lowConfidence,
+    matchUncertain: meta.matchUncertain,
     aText: textA,
     bText: textB,
     aSpans: [{ kind: 'replace', text: textA }],
     bSpans: [{ kind: 'replace', text: textB }],
     reason:
       `勾选状态不一致：A ${stateA}，B ${stateB}（疑似漏勾、误勾或漏抄勾选项）` +
-      (meta.hasOcr ? '；含图片文字 OCR 识别结果，可能为识别误差，建议对照原图确认' : ''),
+      (meta.hasOcr ? '；含图片文字 OCR 识别结果，可能为识别误差，建议对照原图确认' : '') +
+      (meta.lowConfidence ? '；OCR 置信度偏低，建议优先对照原图复核' : ''),
     rectA: a?.box,
     rectB: b?.box,
     marksA: a ? [{ box: a.box, kind: 'checkbox' }] : [],

@@ -1,11 +1,20 @@
 import { FilePlus2, FolderOpen, ScanText, ShieldCheck, Trash2, RotateCcw, StopCircle } from 'lucide-react'
 import type { CiphertextModel } from '../useCiphertext'
 import './CiphertextToolbar.css'
+import ParameterPresets from '../../../components/ParameterPresets'
+import type { CiphertextPreset } from '../useCiphertext'
 
 export default function CiphertextToolbar({ model }: { model: CiphertextModel }) {
   return (
     <header className="cipher-header">
       <h1>密文遮盖</h1>
+      <ParameterPresets<CiphertextPreset>
+        storageKey="toolbox.presets.ciphertext"
+        value={{ standardColumn: model.standardColumn, resultNumbers: model.resultNumbers, ocr: model.ocr, ratio: model.ratio, outputSuffix: model.outputSuffix, startPage: model.startPage, endPage: model.endPage }}
+        onApply={model.applyPreset}
+        disabled={model.running}
+        label="密文参数预设"
+      />
       <div className="cipher-actions">
         <button className="cipher-btn" onClick={model.pickFiles} disabled={model.running}>
           <FilePlus2 size={15} />选择文件

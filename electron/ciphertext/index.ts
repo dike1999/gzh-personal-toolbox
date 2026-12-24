@@ -2,6 +2,7 @@ import { allowedFile, allowedFolder, grantFile, grantFolder, handle } from '../a
 import { BrowserWindow, dialog, shell } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { dialogDefaultPath, rememberDialogDir } from '../dialogDir'
 import { executeInWorker } from '../pdf/pool'
 import { readCipherPdf } from './assemble'
 import type { CiphertextAssemblePage, LocalPathPickResult } from '../../src/shared/types'
@@ -18,11 +19,13 @@ async function pickPdfFiles(
     title: '选择 PDF 文件',
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    defaultPath: await dialogDefaultPath('ciphertext-files'),
   }
   const result = parent
     ? await dialog.showOpenDialog(parent, options)
     : await dialog.showOpenDialog(options)
   if (result.canceled) return []
+  if (result.filePaths[0]) void rememberDialogDir('ciphertext-files', path.dirname(result.filePaths[0]))
   return Promise.all(result.filePaths.map(async filePath => ({ canceled: false, path: await grantFile(filePath) })))
 }
 
@@ -31,11 +34,15 @@ async function pickFolder(sender: Electron.WebContents): Promise<LocalPathPickRe
   const options: Electron.OpenDialogOptions = {
     title: '选择 PDF 文件夹',
     properties: ['openDirectory'],
+    defaultPath: await dialogDefaultPath('ciphertext-folder'),
   }
   const result = parent
     ? await dialog.showOpenDialog(parent, options)
     : await dialog.showOpenDialog(options)
-  if (!result.canceled && result.filePaths[0]) await grantFolder(result.filePaths[0])
+  if (!result.canceled && result.filePaths[0]) {
+    await grantFolder(result.filePaths[0])
+    void rememberDialogDir('ciphertext-folder', result.filePaths[0])
+  }
   return { canceled: result.canceled || !result.filePaths[0], path: result.filePaths[0] ?? '' }
 }
 
@@ -89,7 +96,7 @@ export function registerCiphertextIpc(): void {
     },
   )
   handle('ciphertext:show-in-folder', async (_event, targetPath: unknown) => {
-    if (typeof targetPath !== 'string' || !targetPath) return
+    if (typeof targetPath !== 'string' || !await allowedFile(targetPath, true)) return
     shell.showItemInFolder(targetPath)
   })
 }

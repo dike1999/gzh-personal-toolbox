@@ -1,4 +1,5 @@
 import { useToolTask } from '../../hooks/useToolTask'
+import { useBatchSlot } from '../../hooks/useBatchSlot'
 import { usePreference } from '../../hooks/usePreference'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
@@ -59,6 +60,7 @@ export function useSpArchive(): SpArchiveModel {
   const [lastInput, setLastInput] = useState('')
   const fingerprint = JSON.stringify([excelPath, archiveBase, companyFolder, writeBack, enableArchive, enableUpload])
   const [stageError, setStageError] = useState(false)
+  const { slot, controls } = useBatchSlot()
 
   useEffect(() => window.spArchiveApi.onLog((line) => setLogs((prev) => [...prev.slice(-299), line])), [])
   useEffect(() => window.spArchiveApi.onStage((next) => setStage(next)), [])
@@ -160,6 +162,11 @@ export function useSpArchive(): SpArchiveModel {
   const retry = failedCount && !running && lastInput === fingerprint ? () => void run(true) : undefined
   function cancel() {
     if (!running || canceling) return
+    if (slot.state === 'waiting') {
+      slot.finish()
+      setRunning(false)
+      return
+    }
     setCanceling(true)
     void window.workspaceApi.cancelLocal('sp-archive').catch(() => {
       setCanceling(false)
@@ -167,8 +174,11 @@ export function useSpArchive(): SpArchiveModel {
     })
   }
   const stages: Record<string, string> = { read: '读取汇总', archive: '本地存档', browser: '打开浏览器', upload: '项目上传', writeback: '写出结果' }
+  const archivePhase = canceling ? 'cancelling' : ['archive', 'upload', 'writeback'].includes(stage) ? 'writing' : running ? 'processing' : undefined
   useToolTask('sp-archive', {
+    queueState: controls.queueState,
     running, retry, cancel: canceling ? undefined : cancel,
+    phase: archivePhase,
     detail: canceling ? '等待当前步骤结束' : stages[stage],
     outcome: stageError ? (error.includes('任务已取消') ? 'cancelled' : 'failed')
       : failedCount ? (failedCount === result?.items.length ? 'failed' : 'partial')
@@ -192,6 +202,7 @@ export function useSpArchive(): SpArchiveModel {
     setError('')
     setLogs([])
     try {
+      if (!await slot.enter()) return
       setResult(
         await window.spArchiveApi.run({
           excelPath,
@@ -208,6 +219,7 @@ export function useSpArchive(): SpArchiveModel {
       setStageError(true)
       setError((runError as Error).message)
     } finally {
+      slot.finish()
       setCanceling(false)
       setRunning(false)
     }

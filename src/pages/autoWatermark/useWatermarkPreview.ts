@@ -29,6 +29,10 @@ export function useWatermarkPreview(path?: string) {
   }, [])
 
   useEffect(() => {
+    setPdf(null)
+    setPage(null)
+    setRendered(null)
+    setError(false)
     if (!path) return
     let stopped = false
     let task: ReturnType<typeof getDocument> | undefined
@@ -37,13 +41,26 @@ export function useWatermarkPreview(path?: string) {
       if (!bytes) throw new Error('PDF 无法读取')
       task = getDocument({ data: bytes, isEvalSupported: false })
       const doc = await task.promise
-      if (!stopped) setPdf(doc)
-    }).catch(() => { if (!stopped) setError(true) })
+      if (stopped) {
+        void doc.destroy()
+      } else {
+        setPdf(doc)
+      }
+    }).catch(() => {
+      void task?.destroy().catch(() => undefined)
+      if (!stopped) setError(true)
+    })
     return () => {
       stopped = true
       void task?.destroy()
     }
   }, [path])
+
+  useEffect(() => {
+    return () => {
+      void pdf?.destroy()
+    }
+  }, [pdf])
 
   useEffect(() => {
     if (!pdf) return
@@ -54,7 +71,11 @@ export function useWatermarkPreview(path?: string) {
     setZoom(100)
     anchor.current = null
     void pdf.getPage(pageNumber).then(next => {
-      if (!stopped) setPage(next)
+      if (stopped) {
+        void next.cleanup()
+      } else {
+        setPage(next)
+      }
     }).catch(() => { if (!stopped) setError(true) })
     return () => { stopped = true }
   }, [pdf, pageNumber])
@@ -117,6 +138,7 @@ export function useWatermarkPreview(path?: string) {
     if (!page || !scale) return
     let stopped = false
     let task: ReturnType<PDFPageProxy['render']> | undefined
+    const displayCanvas = canvasRef.current
     // Scale the displayed canvas immediately. Repaint once a pinch settles.
     const timer = window.setTimeout(async () => {
       const buffer = document.createElement('canvas')
@@ -129,11 +151,10 @@ export function useWatermarkPreview(path?: string) {
         if (!context) throw new Error('预览画布不可用')
         task = page.render({ canvasContext: context, viewport })
         await task.promise
-        const canvas = canvasRef.current
-        if (stopped || !canvas) return
-        canvas.width = buffer.width
-        canvas.height = buffer.height
-        canvas.getContext('2d')?.drawImage(buffer, 0, 0)
+        if (stopped || !displayCanvas) return
+        displayCanvas.width = buffer.width
+        displayCanvas.height = buffer.height
+        displayCanvas.getContext('2d')?.drawImage(buffer, 0, 0)
         setRendered(page)
         setError(false)
       } catch {
@@ -146,6 +167,7 @@ export function useWatermarkPreview(path?: string) {
       stopped = true
       clearTimeout(timer)
       task?.cancel()
+      if (displayCanvas) displayCanvas.width = displayCanvas.height = 0
     }
   }, [page, scale, width, height])
 

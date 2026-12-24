@@ -4,24 +4,23 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link
-      rel="preconnect"
-      href="https://fonts.googleapis.com"
-    />
-    <link
-      rel="preconnect"
-      href="https://fonts.gstatic.com"
-      crossorigin
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
     <title>GZH · 个人工具箱</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #f6f7f9; }
+      #root { height: 100%; }
+      .boot-splash { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #6d7480; font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+      .boot-spinner { width: 24px; height: 24px; border: 2px solid #d3d8e0; border-top-color: #4f5bd5; border-radius: 50%; animation: boot-spin .9s linear infinite; }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+    </style>
   </head>
   <body>
     <!-- GZH personal toolbox shell -->
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-splash" role="status" aria-live="polite">
+        <span class="boot-spinner" aria-hidden="true"></span>
+        <span>正在启动…</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

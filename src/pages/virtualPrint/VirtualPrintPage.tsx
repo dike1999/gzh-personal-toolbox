@@ -3,8 +3,14 @@ import './VirtualPrintPage.css'
 import PrintPreview from './components/PrintPreview'
 import PrintSettings from './components/PrintSettings'
 import type { VirtualPrintModel } from './useVirtualPrint'
+import { useToolShortcuts } from '../../hooks/useToolShortcuts'
 
 export default function VirtualPrintPage({ vm }: { vm: VirtualPrintModel }) {
+  useToolShortcuts('virtual-print', {
+    open: vm.running ? undefined : vm.handlePickFiles,
+    start: vm.running ? undefined : vm.handleStart,
+    cancel: vm.running ? vm.cancel : undefined,
+  })
   return (
     <div className="vp-workspace">
       <header className="vp-top">

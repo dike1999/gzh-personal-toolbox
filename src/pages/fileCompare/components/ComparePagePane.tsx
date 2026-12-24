@@ -24,6 +24,7 @@ interface ComparePagePaneProps {
   pageCount: number
   totalPages: number
   pageSizes: PageSize[]
+  pageNumbers: Array<number | null>
   highlights: Box[][]
   marks: OverlayMark[][]
   activeMarks: OverlayMark[]
@@ -38,8 +39,8 @@ interface ComparePagePaneProps {
   scrollToSelected?: boolean
   filledBoxes?: Box[][]
   calibrating?: boolean
-  selection?: { page: number; box: Box } | null
-  onSelectRegion?: (page: number, box: Box) => void
+  selection?: { pairPage: number; box: Box } | null
+  onSelectRegion?: (pairPage: number, pageNumber: number, box: Box) => void
   onClearSelection?: () => void
 }
 
@@ -47,6 +48,7 @@ interface PageSheetProps {
   doc: PDFDocumentProxy | null
   pageNumber: number
   pageSize: PageSize
+  pairPage: number
   zoom: number
   highlights: Box[]
   marks: OverlayMark[]
@@ -82,6 +84,7 @@ function markClass(mark: OverlayMark): string {
 function PageSheet({
   doc,
   pageNumber,
+  pairPage,
   pageSize,
   zoom,
   highlights,
@@ -112,7 +115,8 @@ function PageSheet({
     if (!sheet) return
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setVisible(true)
+        const entry = entries.find((item) => item.target === sheet)
+        if (entry) setVisible(entry.isIntersecting)
       },
       { root: rootRef.current, rootMargin: '800px 0px' },
     )
@@ -211,24 +215,35 @@ function PageSheet({
   }
 
   useEffect(() => {
+    if (!visible) {
+      renderedRef.current = false
+      setReady(false)
+      return
+    }
     if (!doc || !visible || scale <= 0) return
     let cancelled = false
     let pageProxy: PDFPageProxy | null = null
     let renderTask: ReturnType<PDFPageProxy['render']> | undefined
+    let buffer: HTMLCanvasElement | undefined
+    const displayCanvas = canvasRef.current
     const timer = window.setTimeout(() => {
       void doc
         .getPage(pageNumber)
         .then((page) => {
           pageProxy = page
-          if (cancelled) return
+          if (cancelled) {
+            void page.cleanup()
+            return
+          }
           const viewport = page.getViewport({ scale })
-          const buffer = document.createElement('canvas')
-          buffer.width = Math.ceil(viewport.width)
-          buffer.height = Math.ceil(viewport.height)
-          const context = buffer.getContext('2d')
+          const nextBuffer = document.createElement('canvas')
+          buffer = nextBuffer
+          nextBuffer.width = Math.ceil(viewport.width)
+          nextBuffer.height = Math.ceil(viewport.height)
+          const context = nextBuffer.getContext('2d')
           if (!context) return
           context.fillStyle = '#ffffff'
-          context.fillRect(0, 0, buffer.width, buffer.height)
+          context.fillRect(0, 0, nextBuffer.width, nextBuffer.height)
           renderTask = page.render({
             canvasContext: context,
             viewport,
@@ -237,18 +252,17 @@ function PageSheet({
           return renderTask.promise
             .then(() => {
               if (cancelled) return
-              const canvas = canvasRef.current
-              if (!canvas) return
-              canvas.width = buffer.width
-              canvas.height = buffer.height
-              const target = canvas.getContext('2d')
+              if (!displayCanvas) return
+              displayCanvas.width = nextBuffer.width
+              displayCanvas.height = nextBuffer.height
+              const target = displayCanvas.getContext('2d')
               if (target) {
                 target.imageSmoothingEnabled = true
                 target.imageSmoothingQuality = 'high'
-                target.drawImage(buffer, 0, 0)
+                target.drawImage(nextBuffer, 0, 0)
               }
-              buffer.width = 0
-              buffer.height = 0
+              nextBuffer.width = 0
+              nextBuffer.height = 0
               renderedRef.current = true
               setReady(true)
             })
@@ -265,6 +279,8 @@ function PageSheet({
       window.clearTimeout(timer)
       renderTask?.cancel()
       pageProxy?.cleanup()
+      if (buffer) buffer.width = buffer.height = 0
+      if (displayCanvas) displayCanvas.width = displayCanvas.height = 0
     }
   }, [doc, pageNumber, scale, visible])
 
@@ -272,6 +288,7 @@ function PageSheet({
     <div
       className={`cmp-sheet${ready ? ' is-ready' : ' is-loading'}${calibrating ? ' is-calibrating' : ''}`}
       data-page={pageNumber}
+      data-pair-page={pairPage}
       ref={sheetRef}
       style={{ width: `${zoom}%`, aspectRatio: `${pageSize.width} / ${pageSize.height}` }}
       onPointerDown={handlePointerDown}
@@ -313,6 +330,7 @@ export default function ComparePagePane({
   pageCount,
   totalPages,
   pageSizes,
+  pageNumbers,
   highlights,
   marks,
   activeMarks,
@@ -344,9 +362,14 @@ export default function ComparePagePane({
     const task = getDocument({ data: bytes.slice(), isEvalSupported: false })
     void task.promise
       .then((next) => {
-        if (!cancelled) setDoc(next)
+        if (cancelled) {
+          void next.destroy()
+        } else {
+          setDoc(next)
+        }
       })
       .catch(() => {
+        void task.destroy().catch(() => undefined)
         if (!cancelled) setLoadError(true)
       })
     return () => {
@@ -354,6 +377,12 @@ export default function ComparePagePane({
       void task.destroy()
     }
   }, [bytes])
+
+  useEffect(() => {
+    return () => {
+      void doc?.destroy()
+    }
+  }, [doc])
 
   useEffect(() => {
     const scroller = scrollerRef.current
@@ -380,7 +409,7 @@ export default function ComparePagePane({
     }
     const frame = window.requestAnimationFrame(() => {
       const scroller = scrollerRef.current
-      const sheet = scroller?.querySelector<HTMLElement>(`.cmp-sheet[data-page="${activePage}"]`)
+      const sheet = scroller?.querySelector<HTMLElement>(`.cmp-sheet[data-pair-page="${activePage}"]`)
       if (!scroller || !sheet) return
       const size = pageSizes[activePage - 1] ?? FALLBACK_SIZE
       const scrollerRect = scroller.getBoundingClientRect()
@@ -433,33 +462,35 @@ export default function ComparePagePane({
         ) : (
           <div className="cmp-pane-pages">
             {Array.from({ length: Math.max(totalPages, 0) }, (_, index) => {
-              const pageNumber = index + 1
-              if (pageNumber > pageCount) {
+              const pairPage = index + 1
+              const pageNumber = pageNumbers[index]
+              if (!pageNumber) {
                 return (
-                  <div key={`missing-${pageNumber}`} className="cmp-pane-empty">
-                    该文件没有第 {pageNumber} 页
+                  <div key={`missing-${pairPage}`} className="cmp-pane-empty">
+                    该文件没有对应的第 {pairPage} 页
                   </div>
                 )
               }
               return (
                 <PageSheet
-                  key={pageNumber}
+                  key={`pair-${pairPage}-pdf-${pageNumber}`}
                   doc={doc}
                   pageNumber={pageNumber}
+                  pairPage={pairPage}
                   pageSize={pageSizes[index] ?? FALLBACK_SIZE}
                   zoom={zoom}
                   highlights={highlights[index] ?? []}
                   marks={marks[index] ?? []}
-                  activeMarks={activePage === pageNumber ? activeMarks : []}
-                  selectedRect={activePage === pageNumber ? selectedRect : undefined}
+                  activeMarks={activePage === pairPage ? activeMarks : []}
+                  selectedRect={activePage === pairPage ? selectedRect : undefined}
                   selectedFilled={selectedFilled}
                   selectedId={selectedId}
                   focusToken={focusToken}
                   rootRef={scrollerRef}
                   filledBoxes={filledBoxes[index] ?? []}
                   calibrating={calibrating}
-                  selectionBox={selection && selection.page === pageNumber ? selection.box : undefined}
-                  onSelectRegion={onSelectRegion ? (box) => onSelectRegion(pageNumber, box) : undefined}
+                  selectionBox={selection && selection.pairPage === pairPage ? selection.box : undefined}
+                  onSelectRegion={onSelectRegion ? (box) => onSelectRegion(pairPage, pageNumber, box) : undefined}
                   onClearSelection={onClearSelection}
                 />
               )

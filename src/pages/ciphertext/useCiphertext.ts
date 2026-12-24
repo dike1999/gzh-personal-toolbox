@@ -4,6 +4,7 @@ import { previewPdf } from './lib/processor'
 import type { CiphertextOptions } from './lib/processor'
 import { useCiphertextJobs } from './useCiphertextJobs'
 import { usePreference } from '../../hooks/usePreference'
+import { useUndoRedo } from '../../hooks/useUndoRedo'
 import { useFileDrop, mergeFiles } from '../../hooks/useFileQueue'
 
 export interface CiphertextFileItem {
@@ -48,6 +49,7 @@ export interface CiphertextModel {
   setOcr: (value: boolean) => void
   setRatio: (value: number) => void
   setOutputSuffix: (value: string) => void
+  applyPreset: (value: CiphertextPreset) => void
   setStartPage: (value: number) => void
   setEndPage: (value: number) => void
   toggleKeep: (filePath: string, page: number) => void
@@ -75,6 +77,16 @@ export interface CiphertextModel {
   remove: (path: string) => void
   run: () => Promise<void>
   showInFolder: (path: string) => Promise<void>
+}
+
+export interface CiphertextPreset {
+  standardColumn: boolean
+  resultNumbers: boolean
+  ocr: boolean
+  ratio: number
+  outputSuffix: string
+  startPage: number
+  endPage: number
 }
 
 function fileName(filePath: string): string {
@@ -127,6 +139,7 @@ export function useCiphertext(): CiphertextModel {
   const refreshId = useRef(0)
   const [refreshing, setRefreshing] = useState(false)
   const [previewError, setPreviewError] = useState('')
+  const undo = useUndoRedo('ciphertext')
 
   const pageRange =
     startPage > 0 || endPage > 0
@@ -237,6 +250,16 @@ export function useCiphertext(): CiphertextModel {
     }
   }
 
+  function applyPreset(value: CiphertextPreset) {
+    const previous: CiphertextPreset = { standardColumn, resultNumbers, ocr, ratio, outputSuffix, startPage, endPage }
+    const apply = (next: CiphertextPreset) => {
+      setStandardColumn(next.standardColumn); setResultNumbers(next.resultNumbers); setOcr(next.ocr)
+      setRatio(next.ratio); setOutputSuffix(next.outputSuffix); setStartPage(next.startPage); setEndPage(next.endPage)
+    }
+    apply(value)
+    undo.push({ label: '应用密文预设', undo: () => apply(previous), redo: () => apply(value) })
+  }
+
   async function generate(file: CiphertextFileItem, stopped: () => boolean, focusPage?: number) {
     const data = await window.ciphertextApi.readFile(file.path)
     if (stopped()) return
@@ -275,7 +298,7 @@ export function useCiphertext(): CiphertextModel {
 
   const jobs = useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix, generate })
   const running = jobs.running || refreshing
-  useFileDrop('ciphertext', running, incoming => addPaths(incoming.map(file => file.path)))
+  useFileDrop('ciphertext', running, incoming => addPaths(incoming.map(file => file.path)), () => files.map((file) => file.path))
 
   // 合并快速翻页和拖动操作，过期预览不得覆盖新的参数或复活已移除文件。
   const generateRef = useRef(generate)
@@ -443,6 +466,7 @@ export function useCiphertext(): CiphertextModel {
     setOcr: value => { setOcr(value); invalidate() },
     setRatio: value => { setRatio(value); invalidate() },
     setOutputSuffix,
+    applyPreset,
     setStartPage: value => { setStartPage(value); invalidate() },
     setEndPage: value => { setEndPage(value); invalidate() },
     toggleKeep,
@@ -457,7 +481,7 @@ export function useCiphertext(): CiphertextModel {
     toggleForceStandard,
     previewFile: path => {
       refreshFile(path, pageCursors[path])
-      document.querySelector('.cipher-page')?.scrollTo({ top: 0 })
+      document.querySelector('.cipher-scroll')?.scrollTo({ top: 0 })
     },
     viewPage,
     preview: () => {
@@ -499,6 +523,13 @@ export function useCiphertext(): CiphertextModel {
     },
     remove: (path: string) => {
       if (running) return
+      const previousFiles = files
+      const nextFiles = files.filter((item) => item.path !== path)
+      undo.push({
+        label: '移除密文文件',
+        undo: () => setFiles(previousFiles),
+        redo: () => setFiles(nextFiles),
+      })
       setFiles((current) => current.filter((item) => item.path !== path))
       setPreviews((current) => current.filter((item) => item.filePath !== path))
       const strip = <T,>(values: Record<string, T>) => Object.fromEntries(

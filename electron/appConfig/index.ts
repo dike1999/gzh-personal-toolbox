@@ -1,6 +1,8 @@
-import { handle } from '../access'
+import { allowedAnyFile, grantAnyFile, handle, validOutputFile } from '../access'
 import { BrowserWindow, dialog } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
+import path from 'node:path'
 import type {
   AppSensitiveSettings,
   LocalPathPickResult,
@@ -37,8 +39,16 @@ export function registerAppConfigIpc(): void {
       const result = parent
         ? await dialog.showOpenDialog(parent, options)
         : await dialog.showOpenDialog(options)
-      selectedJson = result.canceled ? undefined : result.filePaths[0]
-      return { canceled: result.canceled || !result.filePaths[0], path: result.filePaths[0] ?? '' }
+      selectedJson = undefined
+      if (!result.canceled && result.filePaths[0]) {
+        try {
+          await grantAnyFile(result.filePaths[0])
+          selectedJson = result.filePaths[0]
+        } catch {
+          selectedJson = undefined
+        }
+      }
+      return { canceled: result.canceled || !selectedJson, path: selectedJson ?? '' }
     },
   )
 
@@ -48,7 +58,7 @@ export function registerAppConfigIpc(): void {
       if (
         (kind !== 'legacy' && kind !== 'raProcess' && kind !== 'all') ||
         typeof filePath !== 'string' ||
-        !filePath || filePath !== selectedJson || !/\.json$/i.test(filePath)
+        !filePath || filePath !== selectedJson || !/\.json$/i.test(filePath) || !(await allowedAnyFile(filePath))
       ) {
         throw new Error('导入参数不合法')
       }
@@ -66,9 +76,18 @@ export function registerAppConfigIpc(): void {
     const result = parent
       ? await dialog.showSaveDialog(parent, options)
       : await dialog.showSaveDialog(options)
-    if (result.canceled || !result.filePath) return { canceled: true, path: '' }
-    await fs.writeFile(result.filePath, JSON.stringify(readSettings(), null, 2), 'utf8')
-    return { canceled: false, path: result.filePath }
+    if (result.canceled || !result.filePath || !(await validOutputFile(result.filePath, '.json'))) {
+      return { canceled: true, path: '' }
+    }
+    const target = result.filePath
+    const temporary = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`)
+    try {
+      await fs.writeFile(temporary, JSON.stringify(readSettings(), null, 2), { encoding: 'utf8', mode: 0o600, flag: 'wx' })
+      await fs.rename(temporary, target)
+    } finally {
+      await fs.unlink(temporary).catch(() => undefined)
+    }
+    return { canceled: false, path: target }
   })
 
   handle('settings:path', async () => getStoragePath())
