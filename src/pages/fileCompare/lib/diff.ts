@@ -49,6 +49,12 @@ function canonicalText(text: string): string {
   return Array.from(text.normalize('NFKC')).filter((ch) => !isSymbolChar(ch)).join('')
 }
 
+function normalizeOcrChar(ch: string): string {
+  if (Array.from(ch).length !== 1) return ch
+  const normalized = ch.normalize('NFKC')
+  return Array.from(normalized).length === 1 ? normalized : ch
+}
+
 function isSubstantive(text: string): boolean {
   const trimmed = text.trim()
   return trimmed.length > 0 && trimmed !== '/'
@@ -334,8 +340,14 @@ export function compareCharText(
   charsB: CharBox[],
   meta: CompareMeta,
 ): DiffItem | null {
-  const aText = charsA.map((item) => item.ch).join('')
-  const bText = charsB.map((item) => item.ch).join('')
+  const normalizedA = meta.hasOcr
+    ? charsA.map((item) => ({ ...item, ch: normalizeOcrChar(item.ch) }))
+    : charsA
+  const normalizedB = meta.hasOcr
+    ? charsB.map((item) => ({ ...item, ch: normalizeOcrChar(item.ch) }))
+    : charsB
+  const aText = normalizedA.map((item) => item.ch).join('')
+  const bText = normalizedB.map((item) => item.ch).join('')
   if (aText === bText) return null
   const ops = diffChars(aText, bText)
   const symbolOnly = isSymbolOnlyDiff(aText, bText, ops)
@@ -376,8 +388,8 @@ export function compareCharText(
     const next = ops[index + 1]
     if (op.type === 'delete' && next?.type === 'insert') {
       const nextLen = Array.from(next.text).length
-      const aPart = charsA.slice(ai, ai + len)
-      const bPart = charsB.slice(bi, bi + nextLen)
+      const aPart = normalizedA.slice(ai, ai + len)
+      const bPart = normalizedB.slice(bi, bi + nextLen)
       if (meta.ignoreSpaces && isAllSpace(op.text) && isAllSpace(next.text)) {
         appendSpan(aSpans, 'equal', op.text)
         appendSpan(bSpans, 'equal', next.text)
@@ -402,8 +414,8 @@ export function compareCharText(
     }
     if (op.type === 'insert' && next?.type === 'delete') {
       const nextLen = Array.from(next.text).length
-      const aPart = charsA.slice(ai, ai + nextLen)
-      const bPart = charsB.slice(bi, bi + len)
+      const aPart = normalizedA.slice(ai, ai + nextLen)
+      const bPart = normalizedB.slice(bi, bi + len)
       if (meta.ignoreSpaces && isAllSpace(op.text) && isAllSpace(next.text)) {
         appendSpan(aSpans, 'equal', next.text)
         appendSpan(bSpans, 'equal', op.text)
@@ -436,7 +448,7 @@ export function compareCharText(
       const markKind: OverlayKind = symbolOnly ? 'space' : 'removed'
       hasDiff = true
       appendSpan(aSpans, kind, op.text)
-      for (const item of charsA.slice(ai, ai + len)) pushMark(marksA, item, markKind)
+      for (const item of normalizedA.slice(ai, ai + len)) pushMark(marksA, item, markKind)
       if (meta.valueStartA && ai + len > meta.valueStartA) touchesValue = true
       ai += len
       continue
@@ -450,7 +462,7 @@ export function compareCharText(
     }
     hasDiff = true
     appendSpan(bSpans, kind, op.text)
-    for (const item of charsB.slice(bi, bi + len)) pushMark(marksB, item, markKind)
+    for (const item of normalizedB.slice(bi, bi + len)) pushMark(marksB, item, markKind)
     if (meta.valueStartB && bi + len > meta.valueStartB) touchesValue = true
     bi += len
   }

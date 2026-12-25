@@ -1,6 +1,7 @@
 import WorkspaceEvents from './components/WorkspaceEvents'
 import TaskFeedbackBridge from './components/TaskFeedbackBridge'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import './App.css'
 import ToolRail from './components/ToolRail'
 import { TOOLS } from './shared/tools'
@@ -36,6 +37,41 @@ const CiphertextPage = lazy(PAGE_LOADERS['ciphertext'])
 const FileComparePage = lazy(PAGE_LOADERS['file-compare'])
 
 const activeToolKey = 'toolbox.activeTool'
+const focusPosKey = 'toolbox.focusTogglePosition'
+
+interface FocusPosition {
+  x: number
+  y: number
+}
+
+function readFocusPosition(): FocusPosition | null {
+  try {
+    const raw = localStorage.getItem(focusPosKey)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<FocusPosition>
+    if (typeof parsed.x !== 'number' || typeof parsed.y !== 'number') return null
+    if (!Number.isFinite(parsed.x) || !Number.isFinite(parsed.y)) return null
+    return { x: parsed.x, y: parsed.y }
+  } catch {
+    return null
+  }
+}
+
+function clampFocusPosition(x: number, y: number, width: number, height: number): FocusPosition {
+  const margin = 6
+  return {
+    x: Math.min(Math.max(margin, x), Math.max(margin, window.innerWidth - width - margin)),
+    y: Math.min(Math.max(margin, y), Math.max(margin, window.innerHeight - height - margin)),
+  }
+}
+
+function persistFocusPosition(position: FocusPosition): void {
+  try {
+    localStorage.setItem(focusPosKey, JSON.stringify(position))
+  } catch {
+    return
+  }
+}
 
 function PageLoading() {
   return (
@@ -86,10 +122,23 @@ function App() {
     () => localStorage.getItem('toolbox.railCollapsed') === '1',
   )
   const [focusMode, setFocusMode] = useState(false)
+  const [focusPos, setFocusPos] = useState<FocusPosition | null>(readFocusPosition)
+  const [focusDragging, setFocusDragging] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const virtualPrint = useVirtualPrint()
   const appConfig = useAppConfig()
   const prefetchedRef = useRef(new Set<string>())
+  const focusBtnRef = useRef<HTMLButtonElement>(null)
+  const focusPosRef = useRef<FocusPosition | null>(focusPos)
+  const focusDragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    originX: number
+    originY: number
+    moved: boolean
+  } | null>(null)
+  const suppressFocusClickRef = useRef(false)
 
   const prefetchTool = useCallback((id: ToolId) => {
     if (id === 'virtual-print' || prefetchedRef.current.has(id)) return
@@ -106,6 +155,41 @@ function App() {
   const isVirtualPrint = activeTool.id === 'virtual-print'
   const resolvedTheme: 'light' | 'dark' =
     theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
+
+  const clampFocusToViewport = useCallback((position: FocusPosition): FocusPosition => {
+    const button = focusBtnRef.current
+    return clampFocusPosition(
+      position.x,
+      position.y,
+      button?.offsetWidth ?? 72,
+      button?.offsetHeight ?? 30,
+    )
+  }, [])
+
+  useEffect(() => {
+    function clampCurrent() {
+      const current = focusPosRef.current
+      if (!current) return
+      const next = clampFocusToViewport(current)
+      if (next.x === current.x && next.y === current.y) return
+      focusPosRef.current = next
+      setFocusPos(next)
+      persistFocusPosition(next)
+    }
+    clampCurrent()
+    window.addEventListener('resize', clampCurrent)
+    return () => window.removeEventListener('resize', clampCurrent)
+  }, [clampFocusToViewport])
+
+  useEffect(() => {
+    const current = focusPosRef.current
+    if (!current) return
+    const next = clampFocusToViewport(current)
+    if (next.x === current.x && next.y === current.y) return
+    focusPosRef.current = next
+    setFocusPos(next)
+    persistFocusPosition(next)
+  }, [focusMode, clampFocusToViewport])
 
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme
@@ -203,6 +287,69 @@ function App() {
     setVisited(prev => prev.includes(id) ? prev : [...prev, id])
     setActiveToolId(id)
   }
+  function handleFocusPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const origin = focusPosRef.current ?? { x: rect.left, y: rect.top }
+    focusDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: origin.x,
+      originY: origin.y,
+      moved: false,
+    }
+    suppressFocusClickRef.current = false
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  function handleFocusPointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+    const drag = focusDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const dx = event.clientX - drag.startX
+    const dy = event.clientY - drag.startY
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 4) return
+      drag.moved = true
+      setFocusDragging(true)
+    }
+    const next = clampFocusPosition(
+      drag.originX + dx,
+      drag.originY + dy,
+      event.currentTarget.offsetWidth,
+      event.currentTarget.offsetHeight,
+    )
+    focusPosRef.current = next
+    setFocusPos(next)
+  }
+  function handleFocusPointerEnd(event: ReactPointerEvent<HTMLButtonElement>) {
+    const drag = focusDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    focusDragRef.current = null
+    setFocusDragging(false)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (!drag.moved) return
+    suppressFocusClickRef.current = true
+    window.setTimeout(() => {
+      suppressFocusClickRef.current = false
+    }, 60)
+    const current = focusPosRef.current
+    if (!current) return
+    const next = clampFocusPosition(
+      current.x,
+      current.y,
+      event.currentTarget.offsetWidth,
+      event.currentTarget.offsetHeight,
+    )
+    focusPosRef.current = next
+    setFocusPos(next)
+    persistFocusPosition(next)
+  }
+  function handleFocusClick() {
+    if (suppressFocusClickRef.current) return
+    setFocusMode((value) => !value)
+  }
 
   return (
     <div className={`app-shell${railCollapsed ? ' is-rail-collapsed' : ''}${focusMode ? ' is-focus-mode' : ''}`}>
@@ -231,8 +378,19 @@ function App() {
       <WorkspaceEvents active={activeToolId} select={selectTool} />
       <TaskFeedbackBridge />
 
-      <button className="focus-toggle" type="button" onClick={() => setFocusMode((value) => !value)}
-        aria-pressed={focusMode} title={focusMode ? '退出专注模式' : '进入专注模式'}>
+      <button
+        ref={focusBtnRef}
+        className={`focus-toggle${focusDragging ? ' is-dragging' : ''}`}
+        type="button"
+        onClick={handleFocusClick}
+        onPointerDown={handleFocusPointerDown}
+        onPointerMove={handleFocusPointerMove}
+        onPointerUp={handleFocusPointerEnd}
+        onPointerCancel={handleFocusPointerEnd}
+        style={focusPos ? { left: focusPos.x, top: focusPos.y, right: 'auto', bottom: 'auto' } : undefined}
+        aria-pressed={focusMode}
+        title={focusMode ? '退出专注模式（可拖动）' : '进入专注模式（可拖动）'}
+      >
         {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
         <span>{focusMode ? '退出专注' : '专注'}</span>
       </button>

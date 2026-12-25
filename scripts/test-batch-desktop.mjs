@@ -42,7 +42,7 @@ try {
   const entry = (await fs.readdir('dist/assets')).find(name => /^ocr\.worker-.*\.js$/.test(name))
   assert.ok(entry)
   const words = await page.evaluate(async entry => {
-    const assets = await Promise.all(['det', 'rec', 'dict'].map(key => window.ciphertextApi.readOcrAsset(key)))
+    const assets = await Promise.all(['det', 'rec'].map(key => window.ciphertextApi.readOcrAsset(key)))
     const worker = new Worker(new URL('./assets/' + entry, location.href), { type: 'module' })
     const canvas = document.createElement('canvas')
     canvas.width = 640

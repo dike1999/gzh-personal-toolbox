@@ -42,7 +42,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@gutenye/ocr-browser": "^1.4.9",
+    "@paddleocr/paddleocr-js": "^0.4.2",
     "exceljs": "^4.4.0",
     "jsqr": "^1.4.0",
     "lucide-react": "0.468.0",

@@ -34,7 +34,10 @@ repo/
 /public/ocr
 /public/ort
 /public/tesseract
+/resources/ocr
 /src/assets/ort
+
+docs/
 
 AGENTS.md
 CLAUDE.md

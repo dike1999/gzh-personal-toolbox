@@ -3,6 +3,21 @@ import path from 'node:path'
 import electron from 'vite-plugin-electron/simple'
 import react from '@vitejs/plugin-react'
 
+function stripPaddleWorkerAsset() {
+  return {
+    name: 'strip-paddle-worker-asset',
+    enforce: 'pre' as const,
+    apply: 'build' as const,
+    transform(code: string, id: string) {
+      if (!id.includes('@paddleocr/paddleocr-js') || !code.includes('worker-entry')) return null
+      return {
+        code: code.replace(/new URL\("\.\/assets\/worker-entry-[^"]+\.js", import\.meta\.url\)/g, 'null'),
+        map: null,
+      }
+    },
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   resolve: {
@@ -10,7 +25,7 @@ export default defineConfig({
       { find: /^onnxruntime-web$/, replacement: 'onnxruntime-web/wasm' },
     ],
   },
-  worker: { format: 'es' },
+  worker: { format: 'es', plugins: () => [stripPaddleWorkerAsset()] },
   plugins: [
     react(),
     electron({

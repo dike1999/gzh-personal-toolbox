@@ -100,7 +100,13 @@ try {
 
   await page.locator('.cmp-sync-toggle').click()
   await scrollB.evaluate((el) => el.scrollTo({ top: 300 }))
-  await page.waitForTimeout(400)
+  await page.waitForFunction(
+    () => {
+      const scroller = document.querySelector('.cmp-pane.is-a .cmp-pane-scroll')
+      return scroller && Math.abs(scroller.scrollTop - 300) <= 2
+    },
+    { timeout: 2000 },
+  )
   const topAAfterSync = await scrollA.evaluate((el) => el.scrollTop)
   assert.ok(Math.abs(topAAfterSync - 300) <= 2)
 

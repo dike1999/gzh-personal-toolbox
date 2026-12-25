@@ -168,6 +168,32 @@ test('双边 OCR 忽略纯空格，文本与 OCR 混合字段严格上报空格�
   assert.equal(mixed[0].hasOcr, true)
 })
 
+test('OCR 字段忽略全半角标点差异，文本层仍严格区分', () => {
+  const ocrMeta = { ...meta, hasOcr: true }
+  assert.equal(compareCharText(charsOf('（五）示例条款'), charsOf('(五)示例条款'), ocrMeta), null)
+  assert.equal(compareCharText(charsOf('英文： Road 31'), charsOf('英文: Road 31'), ocrMeta), null)
+  assert.equal(compareCharText(charsOf('（五）示例条款'), charsOf('(五)示例条款'), meta)?.type, '空格符号不符')
+  const removed = compareCharText(charsOf('10.'), charsOf('10'), ocrMeta)
+  assert.ok(removed)
+  assert.equal(removed.type, '空格符号不符')
+})
+
+test('OCR 混合全半角括号的列表项不会被并入上一段', () => {
+  const line1 = run('a', '（二）第一项内容；', [60, 100, 300, 110], 'ocr')
+  const line2 = run('b', '(三）第二项内容。', [60, 120, 280, 130], 'ocr')
+  const fields = buildPageFields(pageData([line1, line2])).fields
+  assert.ok(fields.some((field) => field.text === line1.text))
+  assert.ok(fields.some((field) => field.text === line2.text))
+  assert.equal(fields.some((field) => field.text === line1.text + line2.text), false)
+})
+
+test('首行缩进段落的短回行仍会并入同一字段', () => {
+  const line1 = run('l1', '本申请表中所申报的内容和所附资料均真实、合法。如有不实之处，我单位愿意负相应的法律责任，并承担由此产生的一', [57, 100, 539, 109])
+  const line2 = run('l2', '切后果。', [38, 110, 74, 119])
+  const fields = buildPageFields(pageData([line1, line2])).fields
+  assert.ok(fields.some((field) => field.text === line1.text + line2.text))
+})
+
 test('区域校准可校正文字字段的填写内容角色', () => {
   const docA = docData([
     run('label-a', 'Name:', [60, 100, 110, 112]),

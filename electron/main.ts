@@ -28,6 +28,10 @@ protocol.registerSchemesAsPrivileged([
   },
 ])
 
+if (process.env.GZH_DISABLE_GPU === '1') {
+  app.disableHardwareAcceleration()
+}
+
 registerPdfJobs()
 registerDocRenameIpc()
 registerLocalToolsIpc()
@@ -450,11 +454,10 @@ handle('pdf:read', async (_event, targetPath: unknown) => {
 
 handle('pdf:read-ocr-asset', async (_event, name: unknown) => {
   const files = {
-    det: 'ch_PP-OCRv4_det_infer.onnx',
-    rec: 'ch_PP-OCRv4_rec_infer.onnx',
-    dict: 'ppocr_keys_v1.txt',
+    det: 'PP-OCRv5_mobile_det_onnx_infer.tar',
+    rec: 'PP-OCRv5_mobile_rec_onnx_infer.tar',
   } as const
-  if (name !== 'det' && name !== 'rec' && name !== 'dict') {
+  if (name !== 'det' && name !== 'rec') {
     throw new Error('OCR 资源名称不合法')
   }
   const publicDir = process.env.VITE_PUBLIC ?? ''

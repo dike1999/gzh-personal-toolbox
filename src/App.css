@@ -113,11 +113,14 @@
   background: color-mix(in oklab, var(--color-float) 92%, transparent);
   color: var(--color-muted);
   box-shadow: var(--shadow-float);
-  cursor: pointer;
+  cursor: grab;
   font-size: 11px;
+  user-select: none;
+  touch-action: none;
   backdrop-filter: blur(8px);
 }
 .focus-toggle:hover, .focus-toggle[aria-pressed=true] { color: var(--color-accent); border-color: var(--color-focus); }
+.focus-toggle.is-dragging { cursor: grabbing; }
 
 .workspace {
   grid-column: 2;

@@ -34,7 +34,7 @@ interface LabeledField {
 }
 
 const MARKER_RE = /^\d+[.、]?$/
-const NEW_ITEM_RE = /^(?:\d+[.、]\s*|（[一二三四五六七八九十]+）|[一二三四五六七八九十]+、|[A-Za-z][.、]\s*)/
+const NEW_ITEM_RE = /^(?:\d+[.、]\s*|[（(][一二三四五六七八九十]+[）)]|[一二三四五六七八九十]+、|[A-Za-z][.、]\s*)/
 const GENERIC_LABELS = new Set(['中文', '原文', '英文', '名称', '住所', '联系人', '电话', '传真', '邮箱', '邮编', '手机号'])
 const FIXED_HEADINGS = new Set(['应附资料', '其他需要说明的问题', '保证书', '填表说明'])
 const OPTION_WORDS = /^(?:是|否|适用|不适用)$/
@@ -264,7 +264,11 @@ function buildBlocks(page: PageData, segments: Segment[]): Block[] {
         if (gap < -3 || gap > Math.max(6, Math.max(lastHeight, segHeight) * 1.55)) continue
         const minWidth = Math.min(last.box.x1 - last.box.x0, segment.box.x1 - segment.box.x0)
         const overlap = overlapX(last.box, segment.box)
-        const aligned = overlap >= minWidth * 0.5 || Math.abs(segment.box.x0 - last.box.x0) <= 10
+        const hangingIndent = last.box.x0 - segment.box.x0
+        const aligned =
+          overlap >= minWidth * 0.5 ||
+          Math.abs(segment.box.x0 - last.box.x0) <= 10 ||
+          (hangingIndent > 0 && hangingIndent <= Math.max(24, boxHeight(last.box) * 3) && overlap > 0)
         if (!aligned) continue
         if (segment.box.x0 > last.box.x0 + 12) continue
         if (hasLineBarrier(page, last.box, segment.box)) continue
@@ -273,6 +277,7 @@ function buildBlocks(page: PageData, segments: Segment[]): Block[] {
         if (startsInlineLabel(segment.text) && (formLike || Array.from(trimText(segment.text)).length <= 30)) {
           continue
         }
+        if (FIXED_HEADINGS.has(trimText(last.text))) continue
         if (/[：:]\s*$/.test(trimText(last.text))) continue
         if (isShortLabel(last.text) && isShortLabel(segment.text)) continue
         if (gap < 0 && overlapY(last.box, segment.box) > 0) continue

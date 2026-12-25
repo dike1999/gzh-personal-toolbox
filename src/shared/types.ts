@@ -236,7 +236,7 @@ export interface PdfApi {
     handler: (progress: PdfBatchProgress) => void,
   ) => () => void
   readPdf: (targetPath: string) => Promise<Uint8Array | null>
-  readOcrAsset: (name: 'det' | 'rec' | 'dict') => Promise<Uint8Array>
+  readOcrAsset: (name: 'det' | 'rec') => Promise<Uint8Array>
   preview: (targetPath: string) => Promise<void>
   print: (targetPath: string) => Promise<void>
   showInFolder: (targetPath: string) => Promise<void>
@@ -663,7 +663,7 @@ export interface CiphertextApi {
   pickFolder: () => Promise<LocalPathPickResult>
   listPdfs: (folderPath: string) => Promise<string[]>
   readFile: (filePath: string) => Promise<Uint8Array>
-  readOcrAsset: (name: 'det' | 'rec' | 'dict') => Promise<Uint8Array>
+  readOcrAsset: (name: 'det' | 'rec') => Promise<Uint8Array>
   assemble: (
     sourcePath: string,
     pages: CiphertextAssemblePage[],

@@ -15,9 +15,8 @@ export interface Box {
 }
 
 const ASSET_FILES = {
-  det: 'ch_PP-OCRv4_det_infer.onnx',
-  rec: 'ch_PP-OCRv4_rec_infer.onnx',
-  dict: 'ppocr_keys_v1.txt',
+  det: 'PP-OCRv5_mobile_det_onnx_infer.tar',
+  rec: 'PP-OCRv5_mobile_rec_onnx_infer.tar',
 } as const
 
 const CONSERVATIVE_OCR = shouldUseConservativeOcr()
@@ -38,7 +37,6 @@ const pool: WorkerSlot[] = Array.from({ length: POOL_SIZE }, () => ({ ready: fal
 const waiters: Array<(slot: WorkerSlot) => void> = []
 const cache = new Map<string, OcrLine[]>()
 const inflight = new Map<string, Promise<OcrLine[]>>()
-let assetsPromise: Promise<[Uint8Array, Uint8Array, Uint8Array]> | undefined
 let initTail: Promise<void> = Promise.resolve()
 let activeInitCount = 0
 
@@ -60,12 +58,15 @@ async function loadAsset(name: keyof typeof ASSET_FILES): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer())
 }
 
-function loadAssets(): Promise<[Uint8Array, Uint8Array, Uint8Array]> {
-  assetsPromise ??= Promise.all([loadAsset('det'), loadAsset('rec'), loadAsset('dict')]).catch((error) => {
-    assetsPromise = undefined
-    throw error
-  })
-  return assetsPromise
+function loadAssets(): Promise<[Uint8Array, Uint8Array]> {
+  return Promise.all([loadAsset('det'), loadAsset('rec')])
+}
+
+function toTransferable(bytes: Uint8Array): ArrayBuffer {
+  if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+    return bytes.buffer as ArrayBuffer
+  }
+  return bytes.slice().buffer as ArrayBuffer
 }
 
 function cloneLines(lines: OcrLine[]): OcrLine[] {
@@ -158,6 +159,8 @@ async function ensureReady(slot: WorkerSlot): Promise<Worker> {
       try {
         releaseInit = await waitForInitTurn()
         const assets = await loadAssets()
+        const transfers = [toTransferable(assets[0]), toTransferable(assets[1])]
+        const views = transfers.map((buffer) => new Uint8Array(buffer))
         const target = slot.worker ??= new Worker(new URL('./ocr.worker.ts', import.meta.url), { type: 'module' })
         await new Promise<void>((resolve, reject) => {
           const fail = () => reject(new Error('OCR 服务启动失败'))
@@ -175,7 +178,7 @@ async function ensureReady(slot: WorkerSlot): Promise<Worker> {
               fail()
             }
           }
-          target.postMessage({ assets, initOnly: true })
+          target.postMessage({ assets: views, initOnly: true }, transfers)
         })
       } catch (error) {
         releaseWorker(slot)

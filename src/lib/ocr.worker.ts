@@ -1,40 +1,92 @@
 import type { OcrLine } from './ocr'
 import ortMjs from '../assets/ort/ort-wasm-simd-threaded.mjs?url'
 import ortWasm from '../assets/ort/ort-wasm-simd-threaded.wasm?url'
-import Ocr from '@gutenye/ocr-browser'
+import { PaddleOCR } from '@paddleocr/paddleocr-js'
 import { env } from 'onnxruntime-web'
 
-// ImageRaw only uses createElement('canvas') for raw image input and resizing.
-Object.defineProperty(globalThis, 'document', { value: {
-  createElement(tag: string) {
-    if (tag !== 'canvas') throw new Error('Unsupported OCR surface')
-    return new OffscreenCanvas(1, 1)
-  },
-} })
-env.wasm.wasmPaths = { mjs: new URL(ortMjs, self.location.href).href, wasm: new URL(ortWasm, self.location.href).href }
+const ortWasmPaths = {
+  mjs: new URL(ortMjs, self.location.href).href,
+  wasm: new URL(ortWasm, self.location.href).href,
+}
+env.wasm.wasmPaths = ortWasmPaths
 env.wasm.numThreads = 1
-let ocr: Ocr
+
+// 桌面端打包后页面为 file:// 协议，模型通过 Blob URL 读取，不依赖 HTTP 服务。
+if (self.location.protocol === 'file:') {
+  const href = self.location.href
+  const pathname = self.location.pathname
+  Object.defineProperty(self, 'location', {
+    configurable: true,
+    value: { protocol: 'https:', href, origin: 'https://local.ocr', pathname },
+  })
+}
+
+// OpenCV 与 paddleocr-js 在 Worker 中需要 canvas 构造器与 document.createElement('canvas')。
+if (typeof globalThis.HTMLCanvasElement === 'undefined') {
+  Object.defineProperty(globalThis, 'HTMLCanvasElement', { configurable: true, value: class HTMLCanvasElement {} })
+}
+if (typeof globalThis.HTMLImageElement === 'undefined') {
+  Object.defineProperty(globalThis, 'HTMLImageElement', { configurable: true, value: class HTMLImageElement {} })
+}
+if (typeof globalThis.document === 'undefined') {
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      currentScript: null,
+      createElement(tag: string) {
+        if (tag !== 'canvas') throw new Error('Unsupported OCR surface')
+        return new OffscreenCanvas(1, 1)
+      },
+    },
+  })
+}
+
+let ocr: PaddleOCR | undefined
+
+function toBlob(bytes: Uint8Array): Blob {
+  const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+    ? bytes.buffer as ArrayBuffer
+    : bytes.slice().buffer as ArrayBuffer
+  return new Blob([buffer], { type: 'application/octet-stream' })
+}
+
+async function createOcr(detection: Uint8Array, recognition: Uint8Array): Promise<PaddleOCR> {
+  const detectionUrl = URL.createObjectURL(toBlob(detection))
+  const recognitionUrl = URL.createObjectURL(toBlob(recognition))
+  try {
+    return await PaddleOCR.create({
+      textDetectionModelName: 'PP-OCRv5_mobile_det',
+      textRecognitionModelName: 'PP-OCRv5_mobile_rec',
+      textDetectionModelAsset: { url: detectionUrl },
+      textRecognitionModelAsset: { url: recognitionUrl },
+      ortOptions: { backend: 'wasm', numThreads: 1, simd: true },
+      worker: false,
+    }) as PaddleOCR
+  } finally {
+    URL.revokeObjectURL(detectionUrl)
+    URL.revokeObjectURL(recognitionUrl)
+  }
+}
 
 async function recognizeImage(
   data: Uint8ClampedArray,
   width: number,
   height: number,
 ): Promise<OcrLine[]> {
-  const result = await ocr.detect({ data, width, height })
-  const scaleX = width / result.resizedImageWidth
-  const scaleY = height / result.resizedImageHeight
-  return result.texts.map((line) => {
-    const points = line.box ?? []
-    const xs = points.map((point) => point[0])
-    const ys = points.map((point) => point[1])
+  if (!ocr) throw new Error('OCR not initialized')
+  const pixels = new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength)
+  const [result] = await ocr.predict(new ImageData(pixels, width, height))
+  return (result?.items ?? []).map((line) => {
+    const xs = line.poly.map((point) => point[0])
+    const ys = line.poly.map((point) => point[1])
     return {
       text: line.text,
-      score: line.mean,
+      score: line.score,
       box: {
-        x0: Math.min(...xs) * scaleX,
-        y0: Math.min(...ys) * scaleY,
-        x1: Math.max(...xs) * scaleX,
-        y1: Math.max(...ys) * scaleY,
+        x0: Math.min(...xs),
+        y0: Math.min(...ys),
+        x1: Math.max(...xs),
+        y1: Math.max(...ys),
       },
     }
   })
@@ -43,13 +95,8 @@ async function recognizeImage(
 self.onmessage = async ({ data: request }) => {
   try {
     if (request.assets) {
-      const [detection, recognition, dictionary] = request.assets
-      const binary = Array.from(dictionary as Uint8Array, n => String.fromCharCode(n)).join('')
-      ocr = await Ocr.create({ models: {
-        detectionPath: detection,
-        recognitionPath: recognition,
-        dictionaryPath: 'data:text/plain;base64,' + btoa(binary),
-      } })
+      const [detection, recognition] = request.assets as [Uint8Array, Uint8Array]
+      ocr = await createOcr(detection, recognition)
       if (request.initOnly) {
         self.postMessage({ ready: true })
         return
