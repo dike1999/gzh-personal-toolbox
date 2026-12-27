@@ -4,7 +4,12 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
-import { processPages, resolveWindow, checkCancelled } from '../src/pages/ciphertext/lib/batch.ts'
+import {
+  processPages,
+  resolvePreviewPages,
+  resolveWindow,
+  checkCancelled,
+} from '../src/pages/ciphertext/lib/batch.ts'
 import { assembleCiphertextPdf } from '../electron/ciphertext/assemble.ts'
 
 test('cancellation discards the entire uncommitted PDF, including the final page', async () => {
@@ -36,6 +41,13 @@ test('explicit bounds, per-file stamp detection, and invalid ranges', () => {
   assert.deepEqual(resolveWindow(3, 2, 1, 5), { start: 1, end: 3 })
   assert.throws(() => resolveWindow(8, 2, 7, 4))
   assert.throws(() => resolveWindow(8, null, 1.5, 4))
+})
+
+test('preview page selection keeps the default window, focused page, and merged pages', () => {
+  assert.deepEqual(resolvePreviewPages(8, 4, 8, 4), [4, 5, 6, 7])
+  assert.deepEqual(resolvePreviewPages(8, 5, 8, 4), [5, 6, 7, 8])
+  assert.deepEqual(resolvePreviewPages(8, 5, 8, 4, 3), [3])
+  assert.deepEqual(resolvePreviewPages(8, 5, 8, 4, undefined, [7, 3, 3, 9, 0]), [3, 7])
 })
 
 test('atomic publication retains source + previous outputs and rejects invalid updates', async t => {

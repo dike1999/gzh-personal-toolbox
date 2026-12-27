@@ -84,7 +84,7 @@ export default function CiphertextPreview({
 
       </div>
       {items.map((item) => (
-        <div key={item.filePath} className="cipher-preview-file">
+        <div key={item.filePath} className="cipher-preview-file" data-file-path={item.filePath}>
           <span className="cipher-preview-name" title={item.filePath}>
             {item.filePath.split(/[\\/]/).pop()}
           </span>
@@ -129,7 +129,7 @@ export default function CiphertextPreview({
           )}
           <div className="cipher-preview-grid">
             {item.pages.map((page) => (
-              <figure key={page.page} className="cipher-preview-page">
+              <figure key={page.page} className="cipher-preview-page" data-page={page.page}>
                 <div
                   className="cipher-preview-canvas"
                   onPointerDown={(event) => {

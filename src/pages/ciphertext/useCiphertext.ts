@@ -89,6 +89,14 @@ export interface CiphertextPreset {
   endPage: number
 }
 
+interface PreviewRefreshTarget {
+  path: string
+  pages?: number[]
+  merge?: boolean
+  reveal?: boolean
+  revealPage?: number
+}
+
 function fileName(filePath: string): string {
   return filePath.split(/[\\/]/).pop() ?? filePath
 }
@@ -131,15 +139,22 @@ export function useCiphertext(): CiphertextModel {
       Array<{
         page: number
         boxes: Array<{ x0: number; y0: number; x1: number; y1: number }>
-        keepBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }>
       }>
     >
   >({})
-  const [refresh, setRefresh] = useState<{ path: string; page?: number }>()
+  const [refresh, setRefresh] = useState<{ targets: PreviewRefreshTarget[] }>()
+  const [pageReveal, setPageReveal] = useState<{ path: string; page: number }>()
   const refreshId = useRef(0)
   const [refreshing, setRefreshing] = useState(false)
   const [previewError, setPreviewError] = useState('')
+  const previewsRef = useRef<CiphertextPreview[]>([])
+  const filesRef = useRef(files)
+  filesRef.current = files
+  const pendingPagesRef = useRef<Record<string, Set<number>>>({})
   const undo = useUndoRedo('ciphertext')
+  useEffect(() => {
+    previewsRef.current = previews
+  }, [previews])
 
   const pageRange =
     startPage > 0 || endPage > 0
@@ -255,19 +270,52 @@ export function useCiphertext(): CiphertextModel {
     const apply = (next: CiphertextPreset) => {
       setStandardColumn(next.standardColumn); setResultNumbers(next.resultNumbers); setOcr(next.ocr)
       setRatio(next.ratio); setOutputSuffix(next.outputSuffix); setStartPage(next.startPage); setEndPage(next.endPage)
+      refreshShownPreviews()
     }
     apply(value)
     undo.push({ label: '应用密文预设', undo: () => apply(previous), redo: () => apply(value) })
   }
 
-  async function generate(file: CiphertextFileItem, stopped: () => boolean, focusPage?: number) {
+  function previewPagesFor(path: string): number[] {
+    const existing = previewsRef.current
+      .find(item => item.filePath === path)
+      ?.pages.map(page => page.page) ?? []
+    const pending = pendingPagesRef.current[path]
+    return [...new Set([...existing, ...(pending ? [...pending] : [])])].sort((a, b) => a - b)
+  }
+
+  async function generate(
+    file: CiphertextFileItem,
+    stopped: () => boolean,
+    options: { pages?: number[]; merge?: boolean } = {},
+  ) {
     const data = await window.ciphertextApi.readFile(file.path)
     if (stopped()) return
-    const result = await previewPdf(data, optionsFor(file.path), 4, stopped, focusPage)
+    const result = await previewPdf(
+      data,
+      optionsFor(file.path),
+      4,
+      stopped,
+      undefined,
+      options.pages,
+    )
     if (stopped()) return
     const path = file.path
-    setPreviews(current => [...current.filter(item => item.filePath !== path),
-      { filePath: path, pages: result.previews }].slice(-8))
+    delete pendingPagesRef.current[path]
+    const merge = options.merge === true
+    setPreviews(current => {
+      const existing = current.find(item => item.filePath === path)
+      if (!existing) {
+        return [...current, { filePath: path, pages: result.previews }].slice(-8)
+      }
+      const pages = merge
+        ? [
+            ...existing.pages.filter(page => !result.previews.some(next => next.page === page.page)),
+            ...result.previews,
+          ].sort((a, b) => a.page - b.page)
+        : result.previews
+      return current.map(item => (item.filePath === path ? { ...item, pages } : item))
+    })
     setIssues(current => {
       const next = { ...current }
       for (const entry of result.pages) {
@@ -283,22 +331,82 @@ export function useCiphertext(): CiphertextModel {
     if (firstBox) setColumnWidths(current => ({ ...current, [path]: firstBox }))
     setStampPages(current => ({ ...current, [path]: result.stampPage ?? 0 }))
     setTotalPages(current => ({ ...current, [path]: result.totalPages }))
-    setPageCursors(current => ({ ...current, [path]: result.previews[0]?.page ?? 1 }))
-    setAnalyses(current => ({
-      ...current, [path]: {
-        kind: result.scanned ? 'ocr' : 'text',
-        standard: result.pages.some(page => page.standardColumn) ||
-          Boolean(current[path]?.standard && (focusPage || manualModes[path])),
-      },
-    }))
+    setPageCursors(current => {
+      const existing = current[path]
+      if (merge && existing) return current
+      const available = result.previews.map(item => item.page)
+      if (existing && available.includes(existing)) return current
+      return { ...current, [path]: available[0] ?? existing ?? 1 }
+    })
+    const partial = Boolean(options.pages?.length)
+    setAnalyses(current => {
+      const previous = current[path]
+      return {
+        ...current,
+        [path]: {
+          kind: partial && previous ? previous.kind : result.scanned ? 'ocr' : 'text',
+          standard: result.pages.some(page => page.standardColumn) ||
+            Boolean(previous?.standard && (partial || manualModes[path])),
+        },
+      }
+    })
     if (result.pages.some(page => page.note.includes('OCR 失败'))) {
       setPreviewError('部分页面 OCR 失败，输出前请先重试或手动遮盖')
     }
   }
 
-  const jobs = useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix, generate })
+  const generateForPreview = (file: CiphertextFileItem, stopped: () => boolean) =>
+    generate(file, stopped, { pages: previewPagesFor(file.path) })
+  const jobs = useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix, generate: generateForPreview })
   const running = jobs.running || refreshing
   useFileDrop('ciphertext', running, incoming => addPaths(incoming.map(file => file.path)), () => files.map((file) => file.path))
+
+  function revealPreview(path: string) {
+    window.requestAnimationFrame(() => {
+      for (const node of document.querySelectorAll<HTMLElement>('.cipher-preview-file')) {
+        if (node.dataset.filePath === path) {
+          node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          break
+        }
+      }
+    })
+  }
+
+  function revealPreviewPage(path: string, page: number) {
+    window.requestAnimationFrame(() => {
+      const file = [...document.querySelectorAll<HTMLElement>('.cipher-preview-file')]
+        .find(node => node.dataset.filePath === path)
+      if (!file) return
+      const card = [...file.querySelectorAll<HTMLElement>('.cipher-preview-page')]
+        .find(node => node.dataset.page === String(page))
+      card?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    })
+  }
+
+  function scheduleRefresh(targets: PreviewRefreshTarget[]) {
+    if (jobs.running || !targets.length) return
+    setPreviewError('')
+    setRefreshing(true)
+    setRefresh({ targets })
+  }
+
+  function refreshFile(path: string, options: Omit<PreviewRefreshTarget, 'path'> = {}) {
+    scheduleRefresh([{ path, ...options }])
+  }
+
+  function refreshShownFile(path: string) {
+    refreshFile(path, { pages: previewPagesFor(path) })
+  }
+
+  function refreshShownPreviews() {
+    setPreviewError('')
+    const paths = [...new Set([
+      ...previewsRef.current.map(item => item.filePath),
+      ...Object.keys(pendingPagesRef.current),
+    ])]
+    if (!paths.length) return
+    scheduleRefresh(paths.map(path => ({ path, pages: previewPagesFor(path) })))
+  }
 
   // 合并快速翻页和拖动操作，过期预览不得覆盖新的参数或复活已移除文件。
   const generateRef = useRef(generate)
@@ -308,13 +416,26 @@ export function useCiphertext(): CiphertextModel {
     const id = ++refreshId.current
     const stopped = () => id !== refreshId.current
     const timeout = window.setTimeout(async () => {
-      const file = files.find(item => item.path === refresh.path)
       try {
-        if (file) await generateRef.current(file, stopped, refresh.page)
-      } catch (error) {
-        if (!stopped()) {
-          setPreviewError((error as Error).message)
-          setPreviews(current => current.filter(item => item.filePath !== refresh.path))
+        for (const target of refresh.targets) {
+          if (stopped()) return
+          const file = filesRef.current.find(item => item.path === target.path)
+          if (!file) continue
+          try {
+            await generateRef.current(file, stopped, {
+              pages: target.pages,
+              merge: target.merge,
+            })
+          } catch (error) {
+            if (!stopped()) setPreviewError((error as Error).message)
+            continue
+          }
+          if (stopped()) return
+          delete pendingPagesRef.current[target.path]
+          if (target.revealPage !== undefined) {
+            setPageReveal({ path: target.path, page: target.revealPage })
+          }
+          else if (target.reveal) revealPreview(target.path)
         }
       } finally {
         if (!stopped()) {
@@ -327,36 +448,35 @@ export function useCiphertext(): CiphertextModel {
       window.clearTimeout(timeout)
       refreshId.current = id + 1
     }
-  }, [refresh, files])
+  }, [refresh])
 
-  function refreshFile(path: string, page?: number) {
-    if (jobs.running) return
-    setPreviewError('')
-    setRefreshing(true)
-    setRefresh({ path, page })
-  }
+  useEffect(() => {
+    if (!pageReveal) return
+    const frame = window.requestAnimationFrame(() => {
+      revealPreviewPage(pageReveal.path, pageReveal.page)
+      setPageReveal(undefined)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [pageReveal, previews])
 
   async function viewPage(path: string, page: number) {
-    if (page < 1 || page > totalPages[path]) return
+    if (page < 1 || page > (totalPages[path] ?? 0)) return
     setPageCursors(current => ({ ...current, [path]: page }))
-    refreshFile(path, page)
-  }
-
-  function invalidate() {
-    setPreviews([])
-    setIssues({})
-    setPreviewError('')
+    const pending = pendingPagesRef.current[path] ?? new Set<number>()
+    pending.add(page)
+    pendingPagesRef.current[path] = pending
+    refreshFile(path, { pages: [...pending], merge: true, revealPage: page })
   }
 
   function toggleKeep(filePath: string, page: number) {
     const key = `${filePath}:${page}`
     setOverrides(current => ({ ...current, [key]: !current[key] }))
-    refreshFile(filePath, page)
+    refreshFile(filePath, { pages: [page], merge: true })
   }
 
   function setTemplatePage(filePath: string, page: number) {
     setTemplatePages((current) => ({ ...current, [filePath]: page }))
-    refreshFile(filePath, page || pageCursors[filePath])
+    refreshShownFile(filePath)
   }
 
   function setManualRange(filePath: string, page: number, x0: number, x1: number) {
@@ -364,7 +484,7 @@ export function useCiphertext(): CiphertextModel {
       ...current,
       [`${filePath}:${page}`]: { x0: Math.min(x0, x1), x1: Math.max(x0, x1) },
     }))
-    refreshFile(filePath, page)
+    refreshFile(filePath, { pages: [page], merge: true })
   }
 
   function addRect(
@@ -382,7 +502,7 @@ export function useCiphertext(): CiphertextModel {
     }))
     setSkipPages((current) => ({ ...current, [key]: false }))
     setOverrides(current => ({ ...current, [key]: false }))
-    refreshFile(filePath, page)
+    refreshShownFile(filePath)
   }
 
   function clearRects(filePath: string, page: number) {
@@ -394,24 +514,24 @@ export function useCiphertext(): CiphertextModel {
     const key = `${filePath}:${page}`
     setManualRects((current) => ({ ...current, [key]: [] }))
     setSkipPages((current) => ({ ...current, [key]: true }))
-    refreshFile(filePath, page)
+    refreshFile(filePath, { pages: [page], merge: true })
   }
 
   function toggleSkipPage(filePath: string, page: number) {
     const key = `${filePath}:${page}`
     const next = !skipPages[key]
     setSkipPages((current) => ({ ...current, [key]: next }))
-    refreshFile(filePath, page)
+    refreshFile(filePath, { pages: [page], merge: true })
   }
 
   function setRectTemplatePage(filePath: string, page: number) {
     setRectTemplates((current) => ({ ...current, [filePath]: page }))
-    refreshFile(filePath, page || pageCursors[filePath])
+    refreshShownFile(filePath)
   }
 
   function toggleManualMode(filePath: string) {
     setManualModes((current) => ({ ...current, [filePath]: !current[filePath] }))
-    refreshFile(filePath, pageCursors[filePath])
+    refreshShownFile(filePath)
   }
 
   function toggleForceStandard(filePath: string) {
@@ -419,7 +539,7 @@ export function useCiphertext(): CiphertextModel {
       ...current,
       [filePath]: !current[filePath],
     }))
-    refreshFile(filePath, pageCursors[filePath])
+    refreshShownFile(filePath)
   }
 
   function rework(filePath: string) {
@@ -431,6 +551,7 @@ export function useCiphertext(): CiphertextModel {
       error: '',
     })
     setPreviews((current) => current.filter((item) => item.filePath !== filePath))
+    delete pendingPagesRef.current[filePath]
   }
 
   return {
@@ -461,14 +582,14 @@ export function useCiphertext(): CiphertextModel {
     cancelling: jobs.cancelling,
     retry: jobs.retry,
     previews,
-    setStandardColumn: value => { setStandardColumn(value); invalidate() },
-    setResultNumbers: value => { setResultNumbers(value); invalidate() },
-    setOcr: value => { setOcr(value); invalidate() },
-    setRatio: value => { setRatio(value); invalidate() },
+    setStandardColumn: value => { setStandardColumn(value); refreshShownPreviews() },
+    setResultNumbers: value => { setResultNumbers(value); refreshShownPreviews() },
+    setOcr: value => { setOcr(value); refreshShownPreviews() },
+    setRatio: value => { setRatio(value); refreshShownPreviews() },
     setOutputSuffix,
     applyPreset,
-    setStartPage: value => { setStartPage(value); invalidate() },
-    setEndPage: value => { setEndPage(value); invalidate() },
+    setStartPage: value => { setStartPage(value); refreshShownPreviews() },
+    setEndPage: value => { setEndPage(value); refreshShownPreviews() },
     toggleKeep,
     setTemplatePage,
     setManualRange,
@@ -480,12 +601,16 @@ export function useCiphertext(): CiphertextModel {
     toggleManualMode,
     toggleForceStandard,
     previewFile: path => {
-      refreshFile(path, pageCursors[path])
-      document.querySelector('.cipher-scroll')?.scrollTo({ top: 0 })
+      if (previewsRef.current.some(item => item.filePath === path)) {
+        revealPreview(path)
+        return
+      }
+      delete pendingPagesRef.current[path]
+      refreshFile(path, { reveal: true })
     },
     viewPage,
     preview: () => {
-      invalidate()
+      setPreviewError('')
       return jobs.preview()
     },
     rework,
@@ -494,16 +619,24 @@ export function useCiphertext(): CiphertextModel {
         refreshId.current++
         setRefresh(undefined)
         setRefreshing(false)
-        invalidate()
+        setPreviewError('')
+        pendingPagesRef.current = {}
       } else jobs.cancel()
     },
     pickFiles,
     pickFolder,
     clear: () => {
       if (running) return
+      refreshId.current++
+      setRefresh(undefined)
+      setRefreshing(false)
+      setPreviewError('')
+      pendingPagesRef.current = {}
+      previewsRef.current = []
+      setPreviews([])
+      setIssues({})
       setFiles([])
       setForceStandardModes({})
-      invalidate()
       jobs.reset()
       setPlans({})
       setAnalyses({})
@@ -532,6 +665,7 @@ export function useCiphertext(): CiphertextModel {
       })
       setFiles((current) => current.filter((item) => item.path !== path))
       setPreviews((current) => current.filter((item) => item.filePath !== path))
+      delete pendingPagesRef.current[path]
       const strip = <T,>(values: Record<string, T>) => Object.fromEntries(
         Object.entries(values).filter(([key]) => key !== path && !key.startsWith(path + ':')),
       )

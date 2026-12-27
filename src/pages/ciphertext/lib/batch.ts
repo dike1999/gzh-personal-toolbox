@@ -10,6 +10,27 @@ export function resolveWindow(total: number, stamp: number | null, start = 0, en
   return { start: start || (stamp ?? 0) + 1, end: Math.min(end || total, total) }
 }
 
+export function resolvePreviewPages(
+  total: number,
+  start: number,
+  end: number,
+  maxPages: number,
+  focusPage?: number,
+  requestedPages?: number[],
+): number[] {
+  if (requestedPages?.length) {
+    return [...new Set(requestedPages.map((value) => Math.trunc(value)))]
+      .filter((page) => page >= 1 && page <= total)
+      .sort((a, b) => a - b)
+  }
+  if (focusPage) return [Math.min(total, Math.max(1, focusPage))]
+  const first = start > end ? 1 : start
+  const last = Math.min(total, Math.max(first, end), first + maxPages - 1)
+  const pages: number[] = []
+  for (let page = first; page <= last; page += 1) pages.push(page)
+  return pages
+}
+
 export async function processPages<T>(
   total: number,
   process: (page: number) => Promise<T>,

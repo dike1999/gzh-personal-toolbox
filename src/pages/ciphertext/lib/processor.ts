@@ -6,7 +6,7 @@ import type {
   CiphertextPageResult,
 } from '../../../shared/types'
 import { recognizeImage } from '../../../lib/ocr'
-import { checkCancelled, processPages, resolveWindow } from './batch'
+import { checkCancelled, processPages, resolvePreviewPages, resolveWindow } from './batch'
 import type { Box, OcrLine } from '../../../lib/ocr'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
@@ -31,6 +31,7 @@ const BODY_KEYWORDS = ['标准要求', '检验结果', '检验项目', '单项�
 const TEXT_DPI = 100
 const OCR_DPI = 140
 const OUTPUT_DPI = 300
+const RED_SEAL_THRESHOLD = 0.0003
 
 export interface CiphertextOptions {
   standardColumn: boolean
@@ -117,16 +118,21 @@ async function redSealRatio(page: PDFPageProxy): Promise<number> {
   const canvas = await renderPage(page, 64)
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (!context) return 0
-  const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height)
   canvas.width = canvas.height = 0
   let red = 0
   let total = 0
-  for (let index = 0; index < data.length; index += 16) {
-    const r = data[index]
-    const g = data[index + 1]
-    const b = data[index + 2]
-    total += 1
-    if (r > 150 && r > g * 1.5 && r > b * 1.5) red += 1
+  const bodyTop = Math.floor(height * 0.2)
+  for (let y = 0; y < height; y += 2) {
+    for (let x = 0; x < width; x += 2) {
+      const index = (y * width + x) * 4
+      total += 1
+      if (y < bodyTop) continue
+      const r = data[index]
+      const g = data[index + 1]
+      const b = data[index + 2]
+      if (r > 150 && r > g * 1.5 && r > b * 1.5) red += 1
+    }
   }
   return total ? red / total : 0
 }
@@ -362,7 +368,6 @@ function findDataRowBounds(lines: TextBox[]): { top: number; bottom: number } | 
 async function maskedPage(
   page: PDFPageProxy,
   boxes: Box[],
-  keepBoxes: Box[] = [],
 ): Promise<CiphertextAssemblePage> {
   const scale = OUTPUT_DPI / 72
   const source = await renderPage(page, OUTPUT_DPI)
@@ -380,13 +385,6 @@ async function maskedPage(
       Math.ceil((box.x1 - box.x0) * scale) + 2,
       Math.ceil((box.y1 - box.y0) * scale) + 2,
     )
-  }
-  for (const box of keepBoxes) {
-    const x = Math.max(0, Math.floor(box.x0 * scale) - 2)
-    const y = Math.max(0, Math.floor(box.y0 * scale) - 2)
-    const width = Math.ceil((box.x1 - box.x0) * scale) + 4
-    const height = Math.ceil((box.y1 - box.y0) * scale) + 4
-    context.drawImage(source, x, y, width, height, x, y, width, height)
   }
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -457,36 +455,11 @@ function isSamplePage(text: string): boolean {
   )
 }
 
-function isPreservedLine(line: TextBox): boolean {
-  const value = cleanText(line.text)
-  const headerKeywords = [
-    '标准要求',
-    '技术要求',
-    '检验结果',
-    '检测结果',
-    '序号',
-    '检验项目',
-    '模式编号',
-    '模式名称',
-    '模式描述',
-    '备注',
-    '名称',
-    '描述',
-  ]
-  const headerHits = headerKeywords.filter((keyword) => value.includes(keyword)).length
-  return (
-    /^(图|表)\s*\d+/.test(value) ||
-    headerHits >= 2 ||
-    (headerHits >= 1 && value.length <= 12) ||
-    (/^\d+(\.\d+)*\s*/.test(value) && value.length <= 40)
-  )
-}
-
 function ratioBoxes(
   page: PDFPageProxy,
   ratio: number,
   lines: TextBox[],
-): { boxes: Box[]; keepBoxes: Box[] } {
+): Box[] {
   const viewport = page.getViewport({ scale: 1 })
   const bodyLines = lines.filter(
     (line) => line.y0 > viewport.height * 0.08 && line.y1 < viewport.height * 0.92,
@@ -506,19 +479,7 @@ function ratioBoxes(
   const bottom = bodyLines.length
     ? Math.min(viewport.height * 0.92, Math.max(...bodyLines.map((line) => line.y1)) + 4)
     : viewport.height * 0.88
-  const keepBoxes = lines
-    .filter(isPreservedLine)
-    .map((line) => ({
-      x0: line.x0 - 2,
-      y0: line.y0 - 2,
-      x1: line.x1 + 2,
-      y1: line.y1 + 2,
-    }))
-    .filter((box) => box.x1 > x0 && box.x0 < x0 + bandWidth)
-  return {
-    boxes: [{ x0, y0: top, x1: x0 + bandWidth, y1: bottom }],
-    keepBoxes,
-  }
+  return [{ x0, y0: top, x1: x0 + bandWidth, y1: bottom }]
 }
 
 async function processPage(
@@ -528,7 +489,6 @@ async function processPage(
 ): Promise<{
   result: CiphertextPageResult
   boxes: Box[]
-  keepBoxes: Box[]
   update?: CiphertextAssemblePage
   mode?: 'column' | 'ratio'
 }> {
@@ -536,14 +496,12 @@ async function processPage(
     return {
       result: emptyResult(page.pageNumber, '手动保留原页'),
       boxes: [],
-      keepBoxes: [],
     }
   }
   if (options.skipPages?.includes(page.pageNumber)) {
     return {
       result: emptyResult(page.pageNumber, '本页不遮盖'),
       boxes: [],
-      keepBoxes: [],
     }
   }
   if (options.rectOverrides && page.pageNumber in options.rectOverrides) {
@@ -552,7 +510,6 @@ async function processPage(
       return {
         result: emptyResult(page.pageNumber, '手动取消本页遮盖'),
         boxes: [],
-        keepBoxes: [],
       }
     }
     const update = collectOnly ? undefined : await maskedPage(page, rects)
@@ -567,7 +524,6 @@ async function processPage(
         note: '按手动矩形遮盖',
       },
       boxes: rects,
-      keepBoxes: [],
       update,
       mode: 'ratio',
     }
@@ -585,7 +541,6 @@ async function processPage(
       return {
         result: emptyResult(page.pageNumber, '扫描页：未启用 OCR，保留原页'),
         boxes: [],
-        keepBoxes: [],
       }
     }
     try {
@@ -608,7 +563,6 @@ async function processPage(
           'OCR 失败，请重试或手动遮盖',
         ),
         boxes: [],
-        keepBoxes: [],
       }
     }
   }
@@ -620,7 +574,6 @@ async function processPage(
         homepage: true,
       },
       boxes: [],
-      keepBoxes: [],
     }
   }
 
@@ -630,34 +583,30 @@ async function processPage(
       return {
         result: emptyResult(page.pageNumber, '按标准版处理但未找到表头，请用手动矩形模板'),
         boxes: [],
-        keepBoxes: [],
       }
     }
     if (page.pageNumber <= 4 || isFrontMatter(pageText)) {
       return {
         result: emptyResult(page.pageNumber, '首页/目录页，保留原页'),
         boxes: [],
-        keepBoxes: [],
       }
     }
     if (isSamplePage(pageText)) {
       return {
         result: emptyResult(page.pageNumber, '样品图片页，保留原页'),
         boxes: [],
-        keepBoxes: [],
       }
     }
     const plan = ratioBoxes(page, options.ratio, textLines)
-    if (!plan.boxes.length) {
+    if (!plan.length) {
       return {
         result: emptyResult(page.pageNumber, '未生成遮盖区域'),
         boxes: [],
-        keepBoxes: [],
       }
     }
     const update = collectOnly
       ? undefined
-      : await maskedPage(page, plan.boxes, plan.keepBoxes)
+      : await maskedPage(page, plan)
     return {
       result: {
         page: page.pageNumber,
@@ -668,8 +617,7 @@ async function processPage(
         modified: true,
         note: `按 ${Math.round(options.ratio * 100)}% 比例遮盖`,
       },
-      boxes: plan.boxes,
-      keepBoxes: plan.keepBoxes,
+      boxes: plan,
       update,
       mode: 'ratio',
     }
@@ -712,7 +660,6 @@ async function processPage(
     return {
       result: emptyResult(page.pageNumber, '未识别到标准要求列边界'),
       boxes: [],
-      keepBoxes: [],
     }
   }
 
@@ -803,7 +750,6 @@ async function processPage(
         note: '未生成遮盖区域',
       },
       boxes: [],
-      keepBoxes: [],
     }
   }
 
@@ -819,7 +765,6 @@ async function processPage(
       note: isScanned ? '扫描页已 OCR 遮盖' : '文字页已遮盖',
     },
     boxes,
-    keepBoxes: [],
     update,
     mode: 'column',
   }
@@ -835,7 +780,7 @@ async function pageWindow(
     for (let number = 2; number <= Math.min(pdf.numPages, 8); number += 1) {
       checkCancelled(shouldStop)
       const page = await pdf.getPage(number)
-      if ((await redSealRatio(page)) > 0.004) {
+      if ((await redSealRatio(page)) > RED_SEAL_THRESHOLD) {
         stampPage = number
         break
       }
@@ -877,11 +822,12 @@ export async function previewPdf(
   maxPages = 4,
   shouldStop?: () => boolean,
   focusPage?: number,
+  requestedPages?: number[],
 ): Promise<{
   previews: Array<{ page: number; dataUrl: string; width: number; height: number }>
   pages: CiphertextPageResult[]
   scanned: boolean
-  plans: Array<{ page: number; boxes: Box[]; keepBoxes: Box[] }>
+  plans: Array<{ page: number; boxes: Box[] }>
   stampPage: number | null
   totalPages: number
 }> {
@@ -889,21 +835,30 @@ export async function previewPdf(
   try {
     const previews: Array<{ page: number; dataUrl: string; width: number; height: number }> = []
     const pages: CiphertextPageResult[] = []
-    const plans: Array<{ page: number; boxes: Box[]; keepBoxes: Box[] }> = []
+    const plans: Array<{ page: number; boxes: Box[] }> = []
     let anyScanned = false
     const { start, end, stampPage } = await pageWindow(pdf, options, shouldStop)
     // 查看单页不会改变实际处理范围。范围之外的预览必须明确标出保留原页。
-    const first = focusPage ?? (start > end ? 1 : start)
-    const last = focusPage ?? Math.min(pdf.numPages, Math.max(first, end), first + maxPages - 1)
-    for (let pageNumber = first; pageNumber <= last; pageNumber += 1) {
+    const targetPages = resolvePreviewPages(
+      pdf.numPages,
+      start,
+      end,
+      maxPages,
+      focusPage,
+      requestedPages,
+    )
+    for (const pageNumber of targetPages) {
       checkCancelled(shouldStop)
       const page = await pdf.getPage(pageNumber)
+      const content = await page.getTextContent()
+      const rawText = content.items.map((item) => ('str' in item ? item.str : '')).join('')
+      const pageScanned = cleanText(rawText).length < 20 || isGarbledText(rawText)
+      if (pageScanned) anyScanned = true
       const processed = pageNumber < start || pageNumber > end
-        ? { result: emptyResult(pageNumber, '页码范围外，保留原页'), boxes: [], keepBoxes: [], mode: undefined }
+        ? { result: emptyResult(pageNumber, '页码范围外，保留原页'), boxes: [], mode: undefined }
         : await processPage(page, options, true)
       checkCancelled(shouldStop)
-      const { boxes, keepBoxes } = processed
-      if (processed.result.kind === 'scanned') anyScanned = true
+      const { boxes } = processed
       pages.push({ ...processed.result, standardColumn: processed.mode === 'column' })
       const scale = 1.2
       const base = await renderPage(page, scale * 72)
@@ -924,14 +879,7 @@ export async function previewPdf(
         context.fillRect(x, y, width, height)
         context.strokeRect(x, y, width, height)
       }
-      for (const box of keepBoxes) {
-        const x = Math.max(0, box.x0 * scale - 2)
-        const y = Math.max(0, box.y0 * scale - 2)
-        const width = (box.x1 - box.x0) * scale + 4
-        const height = (box.y1 - box.y0) * scale + 4
-        context.drawImage(base, x, y, width, height, x, y, width, height)
-      }
-      if (boxes.length) plans.push({ page: pageNumber, boxes, keepBoxes })
+      if (boxes.length) plans.push({ page: pageNumber, boxes })
       previews.push({
         page: pageNumber,
         dataUrl: canvas.toDataURL('image/jpeg', 0.82),
