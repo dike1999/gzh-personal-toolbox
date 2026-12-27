@@ -2,36 +2,21 @@ import TaskCenter from './TaskCenter'
 import { taskLabels, useTasks } from '../hooks/useToolTask'
 import { useState } from 'react'
 import {
-  Archive, FileDiff, FilePenLine, GripVertical, Layers, LockKeyhole, Mail, Monitor, Moon,
-  PanelLeftClose, PanelLeftOpen, PencilLine, Printer, Search, Settings2, Stamp, Sun,
+  FileDiff, GripVertical, Layers, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Printer, Search, Sun,
 } from 'lucide-react'
 import './ToolRail.css'
 import type { ThemeName, ToolDefinition, ToolId } from '../shared/tools'
 import { THEMES } from '../shared/tools'
 
-const TOOL_ICONS = {
-  'doc-rename': FilePenLine,
-  'sp-archive': Archive,
-  'email-draft': Mail,
-  'app-config': Settings2,
+const TOOL_ICONS: Partial<Record<ToolId, typeof Printer>> = {
   'virtual-print': Printer,
-  ciphertext: LockKeyhole,
-  'auto-rename': PencilLine,
-  'auto-watermark': Stamp,
   'file-compare': FileDiff,
 }
 
 const THEME_ICONS = { light: Sun, dark: Moon, system: Monitor }
 
 const AVAILABLE_TOOLS: ToolId[] = [
-  'doc-rename',
-  'sp-archive',
-  'email-draft',
-  'app-config',
   'virtual-print',
-  'auto-rename',
-  'auto-watermark',
-  'ciphertext',
   'file-compare',
 ]
 
@@ -88,7 +73,7 @@ export default function ToolRail({
       <div className="rail-brand">
         {!collapsed && <>
           <span className="rail-mark"><Layers size={22} /></span>
-          <span className="rail-name">GZH 工具箱</span>
+          <span className="rail-name">工具箱</span>
         </>}
         <button
           className="rail-collapse" onClick={collapsed ? onExpand : onCollapse}
@@ -108,6 +93,7 @@ export default function ToolRail({
         {tools.map((tool) => {
           const task = tasks.find(t => t.tool === tool.id)
           const Icon = TOOL_ICONS[tool.id]
+          if (!Icon) return null
           const active = tool.id === activeToolId
           const open = AVAILABLE_TOOLS.includes(tool.id)
           const dragging = tool.id === draggingId

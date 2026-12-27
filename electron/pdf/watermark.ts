@@ -19,6 +19,9 @@ import type {
   WatermarkOptions,
 } from '../../src/shared/types'
 
+const WATERMARK_NAME_PREFIX = 'toolbox-watermark-'
+const LEGACY_WATERMARK_NAME_PREFIX = 'gzh-watermark-'
+
 function decodePng(dataUrl: string): Buffer {
   const marker = 'base64,'
   const index = dataUrl.indexOf(marker)
@@ -140,8 +143,8 @@ function addWatermarkAnnotation(
       point.cy + bounds.height / 2,
     ],
     F: 4,
-    NM: PDFString.of(`gzh-watermark-${Date.now()}`),
-    T: PDFHexString.fromText('GZH Watermark'),
+    NM: PDFString.of(`${WATERMARK_NAME_PREFIX}${Date.now()}`),
+    T: PDFHexString.fromText('Watermark'),
     Contents: PDFHexString.fromText(watermark.label || 'watermark'),
     AP: doc.context.obj({ N: appearance }),
   })
@@ -158,7 +161,8 @@ function removeExistingWatermarks(page: PDFPage, doc: PDFDocument): void {
     if (!(annot instanceof PDFDict)) continue
     const name = annot.get(PDFName.of('NM'))
     if (name instanceof PDFString || name instanceof PDFHexString) {
-      if (name.decodeText().startsWith('gzh-watermark-')) {
+      const nameText = name.decodeText()
+      if (nameText.startsWith(WATERMARK_NAME_PREFIX) || nameText.startsWith(LEGACY_WATERMARK_NAME_PREFIX)) {
         page.node.removeAnnot(ref)
       }
     }

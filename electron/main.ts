@@ -184,7 +184,7 @@ async function createWindow() {
   const bounds = visibleWindowBounds(saved)
   const initialMaximized = saved?.maximized === true
   const created = new BrowserWindow({
-    title: 'GZH · 个人工具箱',
+    title: '工具箱',
     icon: path.join(process.env.APP_ROOT, 'build', 'icon.png'),
     width: bounds.width,
     height: bounds.height,

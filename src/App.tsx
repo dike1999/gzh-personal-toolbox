@@ -11,29 +11,14 @@ import RunReport from './pages/virtualPrint/components/RunReport'
 import HistoryPanel from './pages/virtualPrint/components/HistoryPanel'
 import NotificationBar from './pages/virtualPrint/components/NotificationBar'
 import { useVirtualPrint } from './pages/virtualPrint/useVirtualPrint'
-import { useAppConfig } from './pages/appConfig/useAppConfig'
 import CommandPalette from './components/CommandPalette'
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { isEditableTarget } from './hooks/useToolShortcuts'
 
 const PAGE_LOADERS = {
-  'auto-rename': () => import('./pages/autoRename/AutoRenamePage'),
-  'auto-watermark': () => import('./pages/autoWatermark/AutoWatermarkPage'),
-  'doc-rename': () => import('./pages/docRename/DocRenamePage'),
-  'sp-archive': () => import('./pages/spArchive/SpArchivePage'),
-  'email-draft': () => import('./pages/emailDraft/EmailDraftPage'),
-  'app-config': () => import('./pages/appConfig/AppConfigPage'),
-  ciphertext: () => import('./pages/ciphertext/CiphertextPage'),
   'file-compare': () => import('./pages/fileCompare/FileComparePage'),
 } as const
 
-const AutoRenamePage = lazy(PAGE_LOADERS['auto-rename'])
-const AutoWatermarkPage = lazy(PAGE_LOADERS['auto-watermark'])
-const DocRenamePage = lazy(PAGE_LOADERS['doc-rename'])
-const SpArchivePage = lazy(PAGE_LOADERS['sp-archive'])
-const EmailDraftPage = lazy(PAGE_LOADERS['email-draft'])
-const AppConfigPage = lazy(PAGE_LOADERS['app-config'])
-const CiphertextPage = lazy(PAGE_LOADERS['ciphertext'])
 const FileComparePage = lazy(PAGE_LOADERS['file-compare'])
 
 const activeToolKey = 'toolbox.activeTool'
@@ -100,11 +85,7 @@ function App() {
       const saved = raw ? (JSON.parse(raw) as ToolId[]) : []
       const known = TOOLS.map((tool) => tool.id)
       const valid = saved.filter((id, index) => known.includes(id) && saved.indexOf(id) === index)
-      const preferred: ToolId[] = ['doc-rename', 'sp-archive', 'email-draft', 'app-config']
-      const ordered: ToolId[] = preferred.every((id) => valid.includes(id))
-        ? valid
-        : [...preferred, ...valid.filter((id) => !preferred.includes(id))]
-      return [...ordered, ...known.filter((id) => !ordered.includes(id))]
+      return [...valid, ...known.filter((id) => !valid.includes(id))]
     } catch {
       return TOOLS.map((tool) => tool.id)
     }
@@ -126,7 +107,6 @@ function App() {
   const [focusDragging, setFocusDragging] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const virtualPrint = useVirtualPrint()
-  const appConfig = useAppConfig()
   const prefetchedRef = useRef(new Set<string>())
   const focusBtnRef = useRef<HTMLButtonElement>(null)
   const focusPosRef = useRef<FocusPosition | null>(focusPos)
@@ -141,11 +121,9 @@ function App() {
   const suppressFocusClickRef = useRef(false)
 
   const prefetchTool = useCallback((id: ToolId) => {
-    if (id === 'virtual-print' || prefetchedRef.current.has(id)) return
+    if (id !== 'file-compare' || prefetchedRef.current.has(id)) return
     prefetchedRef.current.add(id)
-    const load = PAGE_LOADERS[id]
-    if (!load) return
-    void load().catch(() => prefetchedRef.current.delete(id))
+    void PAGE_LOADERS['file-compare']().catch(() => prefetchedRef.current.delete(id))
   }, [])
 
   const orderedTools = toolOrder
@@ -226,7 +204,7 @@ function App() {
     let cancelled = false
     let timer: number | undefined
     let idleId: number | undefined
-    const ids = Object.keys(PAGE_LOADERS) as Array<Exclude<ToolId, 'virtual-print'>>
+    const ids = Object.keys(PAGE_LOADERS) as ToolId[]
     let index = 0
     const schedule = () => {
       if (cancelled || index >= ids.length) return
@@ -272,16 +250,10 @@ function App() {
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [activeToolId])
 
-  const pages = {
-    'doc-rename': <DocRenamePage />,
-    'sp-archive': <SpArchivePage />,
-    'email-draft': <EmailDraftPage />,
-    'app-config': <AppConfigPage model={appConfig} />,
-    'auto-rename': <AutoRenamePage />,
-    'auto-watermark': <AutoWatermarkPage />,
-    ciphertext: <CiphertextPage />,
-    'file-compare': <FileComparePage />,
-    'virtual-print': <VirtualPrintPage vm={virtualPrint} />,
+  function renderPage(id: ToolId) {
+    return id === 'file-compare'
+      ? <FileComparePage />
+      : <VirtualPrintPage vm={virtualPrint} />
   }
   function selectTool(id: ToolId) {
     setVisited(prev => prev.includes(id) ? prev : [...prev, id])
@@ -372,7 +344,7 @@ function App() {
 
       {visited.map(id => (
         <main key={id} hidden={activeToolId !== id} className="workspace" data-tool={id}>
-          <Suspense fallback={<PageLoading />}>{pages[id]}</Suspense>
+          <Suspense fallback={<PageLoading />}>{renderPage(id)}</Suspense>
         </main>
       ))}
       <WorkspaceEvents active={activeToolId} select={selectTool} />

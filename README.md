@@ -1,28 +1,19 @@
-# GZH · 个人工具箱
+# 工具箱
 
 [![release](https://img.shields.io/github/v/release/dike1999/gzh-personal-toolbox)](https://github.com/dike1999/gzh-personal-toolbox/releases)
 [![license](https://img.shields.io/github/license/dike1999/gzh-personal-toolbox)](LICENSE)
 
-基于 Electron 的个人桌面工具箱：左侧工具轨切换不同小工具，右侧是当前工具的工作区。每个工具独立演进，持续扩展。
-
-当前首个模块为「文书重命名」：递归扫描文件夹中的 PDF / Word，按可配置规则识别文档类型、提取字段并自动重命名，可检查二维码并导出 Excel 报告。虚拟打印工具继续保留：批量处理 PDF、水印清理与逐文件检测报告。
+基于 Electron 的桌面工具：当前对外版本只保留「虚拟打印工具」与「文件比对」两个入口，左侧工具轨切换工具，右侧是当前工具的工作区。
 
 ![界面截图](docs/screenshot.png)
 
 ## 工具箱
 
-顶栏左侧是工具轨，点击切换小工具；尚未开放的模块也会明确标注「待开放」。
+顶栏左侧是工具轨，点击切换小工具。
 
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| 文书重命名 | 可用 | 文档类型识别、字段提取与标准命名（PDF / Word） |
-| SP 存档 | 可用 | 汇总 Excel 驱动的本地存档与浏览器自动化上传 |
-| 邮件草稿 | 可用 | 本地业务表匹配、联系人填充与 Outlook 草稿生成 |
-| 应用配置 | 可用 | 运行时导入并保存敏感配置，不写入源码 |
 | 虚拟打印工具 | 可用 | 批量 PDF 虚拟打印 / 水印清理 |
-| 密文 | 可用 | 检验报告标准要求整列与检验结果数字遮盖，支持扫描页 OCR |
-| 自动识别并重命名 | 部分可用 | 规则重命名可用，智能识别尚未接入 |
-| 自动打水印 | 已接入 | 预览并批量添加 PDF 水印 |
 | 文件比对 | 可用 | 两份 PDF 逐字段核对、字符级差异定位与本地 OCR，支持多组合记录、最佳版本与 Excel 导出 |
 
 ## 虚拟打印工具
@@ -51,6 +42,12 @@
 - 图层水印采用「关闭图层」而非删除内容，保证不误删正文。
 - 电子章 / 数字签名导致 Acrobat 报错的结构分析与虚拟打印对比见 [docs/signature-vs-print.md](docs/signature-vs-print.md)。
 
+## 文件比对
+
+- 两份 PDF 按字段对齐并列出漏填、多填、文字不符、空格符号不符与勾选不符
+- 支持字符级差异定位、跨页校验码合并、多组合记录与 Excel 导出
+- 本地 PP-OCRv5 识别扫描件图片文字，支持 OCR 待复核与区域校准
+
 ## 界面与设置
 
 - 主题：深色（Console graphite）/ 暖色（暖纸色板），跟随应用持久化
@@ -63,8 +60,8 @@
 
 | 平台 | 产物 |
 | --- | --- |
-| Windows x64 | `GZH 个人工具箱-<version>-win-x64-Setup.exe`（安装版） |
-| Windows x64 | `GZH 个人工具箱-<version>-win-x64.zip`（免安装） |
+| Windows x64 | `工具箱-<version>-win-x64-Setup.exe`（安装版） |
+| Windows x64 | `工具箱-<version>-win-x64.zip`（免安装） |
 
 安装包未签名：Windows 会触发 SmartScreen，选择「更多信息 → 仍要运行」。
 

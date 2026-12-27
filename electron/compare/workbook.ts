@@ -400,7 +400,7 @@ function addSummarySheet(workbook: ExcelJS.Workbook, payload: CompareExportPaylo
 
 export async function buildCompareWorkbook(payload: CompareExportPayload): Promise<Buffer> {
   const workbook = new Workbook()
-  workbook.creator = 'GZH 个人工具箱'
+  workbook.creator = '工具箱'
   workbook.created = new Date()
   workbook.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: 0, visibility: 'visible' }]
 
