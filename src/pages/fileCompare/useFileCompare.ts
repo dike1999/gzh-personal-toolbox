@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PdfFileInfo } from '../../shared/types'
 import { useFileDrop } from '../../hooks/useFileQueue'
 import { useToolTask } from '../../hooks/useToolTask'
@@ -21,7 +21,9 @@ import {
   sortFilledFirst,
   type DiffFilter,
 } from './lib/report'
+import { makeFileStamp } from './lib/records'
 import type { CalibrationRegion, CompareResult, DiffItem, DocumentData } from './types'
+import { useCompareRecords, type CompareRecordsModel } from './useCompareRecords'
 
 export type CompareLayout = 'split' | 'stacked'
 export type { DiffFilter } from './lib/report'
@@ -75,6 +77,8 @@ export interface FileCompareModel {
   suppressedCount: number
   reviewedIds: ReadonlySet<string>
   highlightedCount: number
+  records: CompareRecordsModel
+  toggleRecording: () => void
   pickFile: (side: 'A' | 'B') => Promise<void>
   pickPair: () => Promise<void>
   swap: () => Promise<void>
@@ -153,10 +157,52 @@ export function useFileCompare(): FileCompareModel {
   const [focusToken, setFocusToken] = useState(0)
   const { slot, controls } = useBatchSlot()
   const runIdRef = useRef(0)
+  const records = useCompareRecords()
+  const {
+    activeVersionId,
+    clearActive,
+    isRecording,
+    recordActive,
+    setRecording,
+    updateActive,
+  } = records
+
+  const buildVersionInput = useCallback((
+    a: SourceDoc,
+    b: SourceDoc,
+    nextResult: CompareResult,
+    review: {
+      reviewedIds: ReadonlySet<string>
+      roleOverrides: ReadonlyMap<string, boolean>
+      suppressFixedSymbolDiffs: boolean
+    },
+  ) => ({
+    files: {
+      a: makeFileStamp({
+        path: a.path,
+        name: a.name,
+        size: a.bytes.byteLength,
+        pageCount: nextResult.pageCountA,
+      }),
+      b: makeFileStamp({
+        path: b.path,
+        name: b.name,
+        size: b.bytes.byteLength,
+        pageCount: nextResult.pageCountB,
+      }),
+    },
+    result: nextResult,
+    review: {
+      reviewedIds: [...review.reviewedIds],
+      roleOverrides: [...review.roleOverrides.entries()],
+      suppressFixedSymbolDiffs: review.suppressFixedSymbolDiffs,
+    },
+  }), [])
 
   const runCompare = useCallback(async (a: SourceDoc, b: SourceDoc) => {
     const runId = ++runIdRef.current
     const current = () => runIdRef.current === runId
+    clearActive()
     setRunning(true)
     setCancelled(false)
     setError('')
@@ -212,6 +258,13 @@ export function useFileCompare(): FileCompareModel {
       if (!current()) return
       setResult(nextResult)
       setCompareToken((value) => value + 1)
+      if (isRecording()) {
+        recordActive(buildVersionInput(a, b, nextResult, {
+          reviewedIds: new Set(),
+          roleOverrides: new Map(),
+          suppressFixedSymbolDiffs,
+        }))
+      }
       const reportable = suppressFixedSymbolDiffs
         ? filterSuppressedDiffs(nextResult.diffs)
         : nextResult.diffs
@@ -233,7 +286,7 @@ export function useFileCompare(): FileCompareModel {
         setProgress(null)
       }
     }
-  }, [slot, suppressFixedSymbolDiffs])
+  }, [buildVersionInput, clearActive, isRecording, recordActive, slot, suppressFixedSymbolDiffs])
 
   const cancelCompare = useCallback(() => {
     if (!running) return
@@ -268,6 +321,7 @@ export function useFileCompare(): FileCompareModel {
         if (nextB) await runCompare(nextA, nextB)
         else {
           runIdRef.current += 1
+          clearActive()
           setResult(null)
           docsRef.current = null
           setSelectedId(null)
@@ -288,6 +342,7 @@ export function useFileCompare(): FileCompareModel {
         if (nextA) await runCompare(nextA, nextB)
         else {
           runIdRef.current += 1
+          clearActive()
           setResult(null)
           docsRef.current = null
           setSelectedId(null)
@@ -300,7 +355,7 @@ export function useFileCompare(): FileCompareModel {
     } catch (cause) {
       setError(friendlyError(cause))
     }
-  }, [fileA, fileB, running, runCompare])
+  }, [clearActive, fileA, fileB, running, runCompare])
 
   const pickPair = useCallback(async () => {
     if (running) return
@@ -346,6 +401,7 @@ export function useFileCompare(): FileCompareModel {
     } else if (fileA) {
       setFileB(fileA)
       setFileA(null)
+      clearActive()
       setResult(null)
       docsRef.current = null
       setSelectedId(null)
@@ -355,6 +411,7 @@ export function useFileCompare(): FileCompareModel {
     } else if (fileB) {
       setFileA(fileB)
       setFileB(null)
+      clearActive()
       setResult(null)
       docsRef.current = null
       setSelectedId(null)
@@ -362,7 +419,7 @@ export function useFileCompare(): FileCompareModel {
       setRoleOverrides(new Map())
       setRevealSuppressedState(false)
     }
-  }, [fileA, fileB, running, runCompare])
+  }, [clearActive, fileA, fileB, running, runCompare])
 
   const rerun = useCallback(async () => {
     if (running || !fileA || !fileB) return
@@ -402,6 +459,7 @@ export function useFileCompare(): FileCompareModel {
 
   const reset = useCallback(() => {
     runIdRef.current += 1
+    clearActive()
     setFileA(null)
     setFileB(null)
     setResult(null)
@@ -416,7 +474,43 @@ export function useFileCompare(): FileCompareModel {
     setRevealSuppressedState(false)
     setPageState(1)
     setSelectedId(null)
-  }, [])
+  }, [clearActive])
+
+  useEffect(() => {
+    if (!result) return
+    updateActive(result, {
+      reviewedIds: [...reviewedIds],
+      roleOverrides: [...roleOverrides.entries()],
+      suppressFixedSymbolDiffs,
+    })
+  }, [result, reviewedIds, roleOverrides, suppressFixedSymbolDiffs, updateActive])
+
+  const toggleRecording = useCallback(() => {
+    if (isRecording()) {
+      setRecording(false)
+      return
+    }
+    if (result && fileA && fileB && !activeVersionId) {
+      recordActive(buildVersionInput(fileA, fileB, result, {
+        reviewedIds,
+        roleOverrides,
+        suppressFixedSymbolDiffs,
+      }))
+    }
+    setRecording(true)
+  }, [
+    activeVersionId,
+    buildVersionInput,
+    fileA,
+    fileB,
+    isRecording,
+    recordActive,
+    result,
+    reviewedIds,
+    roleOverrides,
+    setRecording,
+    suppressFixedSymbolDiffs,
+  ])
 
   const setLayout = useCallback((next: CompareLayout) => {
     setLayoutState(next)
@@ -665,6 +759,8 @@ export function useFileCompare(): FileCompareModel {
     suppressedCount,
     reviewedIds,
     highlightedCount,
+    records,
+    toggleRecording,
     pickFile,
     pickPair,
     swap,

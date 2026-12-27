@@ -55,8 +55,8 @@
     },
     "file-compare": {
       "renderer": "src/pages/fileCompare",
-      "api": "pdfApi",
-      "handler": "electron/main.ts"
+      "api": "pdfApi + compareApi",
+      "handler": "electron/main.ts + electron/compare/index.ts"
     }
   },
   "checks": {

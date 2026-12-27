@@ -4,6 +4,11 @@ import { compareCharText } from '../src/pages/fileCompare/lib/diff.ts'
 import { buildPageFields } from '../src/pages/fileCompare/lib/fields.ts'
 import { compareDocuments } from '../src/pages/fileCompare/lib/align.ts'
 import {
+  extractDocIdentity,
+  extractFilenameDate,
+  resolveSourceIdentity,
+} from '../src/pages/fileCompare/lib/identity.ts'
+import {
   addCalibrationRule,
   makeCalibrationRegion,
   matchFieldRegions,
@@ -352,4 +357,74 @@ test('候选字段位置接近时显式标记匹配待确认', () => {
   )
   assert.ok(result.diffs.some((diff) => diff.matchUncertain))
   assert.ok(result.diffs.filter((diff) => diff.matchUncertain).every((diff) => /匹配关系需人工确认/.test(diff.reason)))
+})
+
+test('文件名日期保留原样并过滤非法日期', () => {
+  assert.equal(extractFilenameDate('示例申请表20261217.pdf'), '20261217')
+  assert.equal(extractFilenameDate('示例医疗器械20261222-标黄的重点核对.pdf'), '20261222')
+  assert.equal(extractFilenameDate('示例申请表 2026-12-17.pdf'), '2026-12-17')
+  assert.equal(extractFilenameDate('示例申请表2026年12月17日.pdf'), '2026年12月17日')
+  assert.equal(extractFilenameDate('示例申请表.pdf'), '')
+  assert.equal(extractFilenameDate('申请表20261399.pdf'), '')
+})
+
+test('从带日期文件提取校验码、注册证号与产品名称', () => {
+  const runs = [
+    run('code-label', '校验码：', [100, 60, 160, 72], 'ocr'),
+    run('code-value', 'TESTCODE12345', [170, 60, 300, 72], 'ocr'),
+    run('name-label', '产品名称：', [100, 100, 160, 112]),
+    run('name-value', '示例医疗器械', [170, 100, 300, 112]),
+    run('cert-label', '注册证编号：', [100, 140, 190, 152], 'ocr'),
+    run('cert-value', '国械注进20990000001', [200, 140, 380, 152], 'ocr'),
+  ]
+  const doc = { ...docData(runs), name: '示例医疗器械20261222-标黄的重点核对.pdf' }
+  const identity = extractDocIdentity(doc, [buildPageFields(pageData(runs))])
+  assert.deepEqual(identity, {
+    date: '20261222',
+    verifyCode: 'TESTCODE12345',
+    certNo: '国械注进20990000001',
+    productName: '示例医疗器械',
+  })
+})
+
+test('未识别到注册证号时留空', () => {
+  const runs = [
+    run('code-label', '校验码：', [100, 60, 160, 72], 'ocr'),
+    run('code-value', 'TESTCODE67890', [170, 60, 300, 72], 'ocr'),
+    run('name-label', '产品名称：', [100, 100, 160, 112]),
+    run('name-value', '示例医疗器械', [170, 100, 300, 112]),
+  ]
+  const identity = extractDocIdentity(docData(runs), [buildPageFields(pageData(runs))])
+  assert.equal(identity.verifyCode, 'TESTCODE67890')
+  assert.equal(identity.certNo, '')
+  assert.equal(identity.productName, '示例医疗器械')
+  assert.equal(identity.date, '')
+})
+
+test('字段值混入后续标签时能截断', () => {
+  const runs = [
+    run('code', '校验码：TESTCODE12345示例机构', [100, 60, 360, 72], 'ocr'),
+    run('name', '产品名称：示例医疗器械申请人：Example Inc.', [100, 100, 400, 112], 'ocr'),
+    run('cert', '注册证编号：国械注进20990000001注册人：ExampleInc.', [100, 140, 420, 152], 'ocr'),
+  ]
+  const identity = extractDocIdentity(docData(runs), [buildPageFields(pageData(runs))])
+  assert.equal(identity.verifyCode, 'TESTCODE12345')
+  assert.equal(identity.certNo, '国械注进20990000001')
+  assert.equal(identity.productName, '示例医疗器械')
+})
+
+test('字段来源自动规则与手动指定', () => {
+  const a = { date: '20261217', verifyCode: 'AAA', certNo: '', productName: 'A产品' }
+  const b = { date: '', verifyCode: 'BBB', certNo: '', productName: 'B产品' }
+  assert.equal(resolveSourceIdentity('auto', a, b).source, 'a')
+  assert.equal(resolveSourceIdentity('auto', b, a).source, 'b')
+  assert.equal(resolveSourceIdentity('auto', b, { ...a, date: '' }).source, 'b')
+  assert.equal(resolveSourceIdentity('a', b, a).source, 'a')
+  assert.equal(resolveSourceIdentity('b', a, b).source, 'b')
+  const sameA = { ...a, date: '20261222' }
+  const sameB = { ...b, date: '20261222' }
+  assert.equal(resolveSourceIdentity('auto', sameA, sameB).source, 'b')
+  const newerB = { ...sameB, date: '20261223' }
+  assert.equal(resolveSourceIdentity('auto', sameA, newerB).source, 'b')
+  assert.equal(resolveSourceIdentity('auto', newerB, sameA).source, 'a')
 })

@@ -1,0 +1,323 @@
+.cmp-rec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-rule);
+  border-left: 3px solid var(--color-rule);
+  border-radius: var(--radius-part);
+  background: var(--color-float);
+}
+
+.cmp-rec-card.is-selected {
+  border-left-color: var(--color-accent);
+}
+
+.cmp-rec-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cmp-rec-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cmp-rec-check strong {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cmp-rec-ident {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-outlier);
+  font-size: 11px;
+  color: var(--color-accent);
+}
+
+.cmp-rec-icon-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.cmp-rec-icon-btn:hover {
+  background: var(--color-bad-soft);
+  color: var(--color-bad);
+}
+
+.cmp-rec-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cmp-rec-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.cmp-rec-side {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  font-family: var(--font-outlier);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.cmp-rec-side.is-a {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.cmp-rec-side.is-b {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+.cmp-rec-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.cmp-rec-folder {
+  flex: none;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-muted);
+  font-family: var(--font-outlier);
+  font-size: 10px;
+}
+
+.cmp-rec-same {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, #d97706 15%, transparent);
+  color: #b45309;
+  font-size: 9.5px;
+}
+
+:root[data-theme='dark'] .cmp-rec-same {
+  color: #fbbf24;
+}
+
+.cmp-rec-versions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-rule-2);
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+
+.cmp-rec-export-ver {
+  color: var(--color-ink-2);
+}
+
+.cmp-rec-versions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cmp-rec-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-part);
+  background: var(--color-paper-2);
+}
+
+.cmp-rec-version.is-best {
+  border-color: var(--color-ok);
+  background: var(--color-ok-soft);
+}
+
+.cmp-rec-version-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.cmp-rec-vlabel {
+  font-family: var(--font-outlier);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.cmp-rec-version time {
+  color: var(--color-muted);
+  font-family: var(--font-outlier);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.cmp-rec-vstat {
+  color: var(--color-ink-2);
+}
+
+.cmp-rec-using {
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.cmp-rec-version-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cmp-rec-best-btn {
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-pill);
+  background: var(--color-float);
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cmp-rec-best-btn:hover {
+  border-color: var(--color-ok);
+  color: var(--color-ok);
+}
+
+.cmp-rec-best-btn.is-on {
+  border-color: var(--color-ok);
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+.cmp-rec-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-rule-2);
+}
+
+.cmp-rec-fields-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+
+.cmp-rec-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-muted);
+}
+
+.cmp-rec-source select {
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--color-rule);
+  border-radius: 4px;
+  background: var(--color-float);
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: 10.5px;
+}
+
+.cmp-rec-source em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--color-muted);
+}
+
+.cmp-rec-field-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cmp-rec-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 10px;
+  color: var(--color-muted);
+}
+
+.cmp-rec-field input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--color-rule);
+  border-radius: 4px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 11px;
+}
+
+.cmp-rec-field input:focus {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+@media (max-width: 720px) {
+  .cmp-rec-field-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

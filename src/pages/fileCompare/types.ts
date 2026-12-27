@@ -1,3 +1,9 @@
+import type { CompareIdentityFields } from '../../shared/types'
+
+export type { CompareIdentityFields }
+
+export type FieldSourceMode = 'auto' | 'a' | 'b' | 'manual'
+
 export interface Box {
   x0: number
   y0: number
@@ -160,4 +166,6 @@ export interface CompareResult {
   pageDiffCounts: number[]
   ocrRegions: number
   warnings: string[]
+  identityA: CompareIdentityFields
+  identityB: CompareIdentityFields
 }

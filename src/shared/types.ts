@@ -671,3 +671,63 @@ export interface CiphertextApi {
   ) => Promise<CiphertextAssembleResult>
   showInFolder: (targetPath: string) => Promise<void>
 }
+
+export interface CompareIdentityFields {
+  date: string
+  verifyCode: string
+  certNo: string
+  productName: string
+}
+
+export interface CompareExportFileInfo {
+  name: string
+  folder: string
+  pageCount: number
+}
+
+export interface CompareExportSpan {
+  kind: string
+  text: string
+}
+
+export interface CompareExportDiff {
+  page: number
+  location: string
+  type: string
+  aText: string
+  bText: string
+  aSpans: CompareExportSpan[]
+  bSpans: CompareExportSpan[]
+  reason: string
+  hasOcr: boolean
+  reviewed: boolean
+  lowConfidence: boolean
+  matchUncertain: boolean
+}
+
+export interface CompareExportCombo {
+  seq: number
+  versionLabel: string
+  comparedAt: string
+  files: { a: CompareExportFileInfo; b: CompareExportFileInfo }
+  identity: CompareIdentityFields
+  identityFile: 'a' | 'b'
+  diffs: CompareExportDiff[]
+}
+
+export interface CompareExportPayload {
+  exportedAt: string
+  combos: CompareExportCombo[]
+}
+
+export interface CompareExportResponse {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  message?: string
+}
+
+export interface CompareApi {
+  exportExcel: (payload: CompareExportPayload) => Promise<CompareExportResponse>
+  showExported: (filePath: string) => Promise<void>
+}

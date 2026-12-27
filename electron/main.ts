@@ -19,6 +19,7 @@ import { registerLocalToolsIpc } from './localTools'
 import { registerWorkspace } from './workspace'
 import { registerAppConfigIpc } from './appConfig'
 import { registerCiphertextIpc } from './ciphertext'
+import { registerCompareIpc } from './compare'
 import { dialogDefaultPath, rememberDialogDir } from './dialogDir'
 
 protocol.registerSchemesAsPrivileged([
@@ -37,6 +38,7 @@ registerDocRenameIpc()
 registerLocalToolsIpc()
 registerAppConfigIpc()
 registerCiphertextIpc()
+registerCompareIpc()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 

@@ -30,4 +30,5 @@ interface Window {
   emailDraftApi: import('../src/shared/types').EmailDraftApi
   settingsApi: import('../src/shared/types').SettingsApi
   ciphertextApi: import('../src/shared/types').CiphertextApi
+  compareApi: import('../src/shared/types').CompareApi
 }

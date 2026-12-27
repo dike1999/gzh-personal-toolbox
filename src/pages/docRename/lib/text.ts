@@ -9,9 +9,10 @@ const WINDOWS_RESERVED_NAMES = new Set([
 
 const RE_ILLEGAL_CHARS = /[<>:"/\\|?*]/g
 const RE_RECEIPT_CODE = /([A-Z]{3}\s*\d{7})/
-const RE_PROJECT_NAME = /项目名称[：:\s]*([^\n]{1,100})/
 const RE_PURE_CHINESE = /^[\u4e00-\u9fff]+$/
 const RE_CHINESE_RUN = /[\u4e00-\u9fff]+/g
+const NAME_STOP_COLON_LABEL = /[\u4e00-\u9fa5A-Za-z0-9（）()]{1,12}[：:]/
+const NAME_STOP_LABEL = /(?:产品名称|项目名称|英文名称|中文名称|注册证编号|注册证号|受理号|型号规格|规格型号|结构及组成|适用范围|生产地址|注册人名称|申请人名称|代理人名称|申请人|注册人|代理人|管理类别|分类编码|批准日期|有效期至|住所|联系电话|联系人|邮编|备注)/
 const RE_CERT_PATTERNS = [
   /注册证编号[：:\s]*([\u4e00-\u9fa5]{4}\d{11})/,
   /注册证号[：:\s]*([\u4e00-\u9fa5]{4}\d{11})/,
@@ -35,7 +36,8 @@ export function cleanText(input: unknown, maxLength = 80): string {
 }
 
 export function buildSafeFilename(parts: Array<string | number | null>, ext = '.pdf', maxTotalLength = 180): string {
-  let cleaned = parts.filter((part) => part !== null && part !== undefined).map((part) => cleanText(part))
+  const mapped = parts.filter((part) => part !== null && part !== undefined).map((part) => cleanText(part))
+  let cleaned = mapped.filter((part, index) => index === 0 || part !== mapped[index - 1])
   if (!cleaned.length) cleaned = ['未命名']
   let baseName = cleaned.join('-')
   baseName = baseName.replace(/-{2,}/g, '-').replace(/^[- ]+|[- ]+$/g, '')
@@ -172,24 +174,79 @@ export function correctOcrNameByText(
   return normalized
 }
 
+export function isNameLabelOnly(value: string): boolean {
+  const stripped = value.replace(/(?:产品名称|项目名称|英文名称|中文名称|名称|中文|英文|原文|产品|项目)/g, '')
+  return stripped.length === 0
+}
+
+export function trimNameCapture(raw: string, keyword = '产品名称'): string {
+  let text = raw.replace(/^[\s：:]+/, '').trim()
+  if (!text) return ''
+  if (text.startsWith(keyword) && text.length > keyword.length + 1) {
+    text = text.slice(keyword.length).replace(/^[：:\s]+/, '').trim()
+  }
+  if (!text) return ''
+  const colon = NAME_STOP_COLON_LABEL.exec(text)
+  if (colon) text = text.slice(0, colon.index).trim()
+  const label = NAME_STOP_LABEL.exec(text)
+  if (label) text = text.slice(0, label.index).trim()
+  if (!text) return ''
+  const compact = text.replace(/\s+/g, '')
+  if (compact.length >= 4 && compact.length % 2 === 0) {
+    const half = compact.slice(0, compact.length / 2)
+    if (half === compact.slice(compact.length / 2)) return half
+  }
+  return text
+}
+
+export function cleanExtractedChineseName(value: string | null | undefined): string | null {
+  if (!value) return null
+  let name = String(value).replace(/\s+/g, '').trim()
+  if (!name || isNameLabelOnly(name)) return null
+  name = name.replace(/^(?:产品名称|项目名称)/, '')
+  if (!name || isNameLabelOnly(name)) return null
+  const repeatedLabel = /(?:产品名称|项目名称|英文名称|中文名称)/.exec(name)
+  if (repeatedLabel && repeatedLabel.index >= 1) {
+    name = name.slice(0, repeatedLabel.index)
+  }
+  if (name.length >= 4 && name.length % 2 === 0) {
+    const half = name.slice(0, name.length / 2)
+    if (half === name.slice(name.length / 2)) name = half
+  }
+  if (!name || isNameLabelOnly(name)) return null
+  return name
+}
+
 export function extractProductNameFromText(text: string | null, keyword = '产品名称'): string | null {
   if (!text) return null
   const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const patterns = [
-    new RegExp(`${escaped}[：:\\s]*([^\\n\\r]{2,100})`),
-    new RegExp(`${escaped}\\s*\\n\\s*([^\\n\\r]{2,100})`),
+    new RegExp(`${escaped}[：:\\s]*([^\\n\\r]{2,100})`, 'g'),
+    new RegExp(`${escaped}\\s*\\n\\s*([^\\n\\r]{2,100})`, 'g'),
   ]
   for (const pattern of patterns) {
-    const match = pattern.exec(text)
-    if (match) return match[1].trim()
+    let match = pattern.exec(text)
+    while (match) {
+      const candidate = trimNameCapture(match[1], keyword)
+      const chinese = extractChineseOnlyStrict(candidate)
+      if (candidate && chinese && !isNameLabelOnly(chinese)) return candidate
+      match = pattern.exec(text)
+    }
   }
   return null
 }
 
 export function extractProjectName(text: string | null): string | null {
   if (!text) return null
-  const match = RE_PROJECT_NAME.exec(text)
-  return match ? match[1].trim() : null
+  const pattern = /项目名称[：:\s]*([^\n]{1,100})/g
+  let match = pattern.exec(text)
+  while (match) {
+    const candidate = trimNameCapture(match[1], '项目名称')
+    const chinese = extractChineseOnlyStrict(candidate)
+    if (candidate && chinese && !isNameLabelOnly(chinese)) return candidate
+    match = pattern.exec(text)
+  }
+  return null
 }
 
 export function collectNameCorrectionCandidates(
@@ -207,7 +264,7 @@ export function collectNameCorrectionCandidates(
     let candidate = mode === 'product'
       ? extractChineseOnlyStrict(rawName)
       : rawName ? extractChineseOnly(rawName).trim() : null
-    candidate = normalizePureChineseName(candidate)
+    candidate = normalizePureChineseName(cleanExtractedChineseName(candidate))
     if (candidate && !candidates.includes(candidate)) {
       candidates.push(candidate)
       const label = mode === 'product' ? '产品名称' : '项目名称'
@@ -523,7 +580,7 @@ function pickChineseCandidate(
     return aHas - bHas || Math.abs(a.centerY - anchorY) - Math.abs(b.centerY - anchorY) || a.x0 - b.x0
   })
   for (const candidate of candidates) {
-    const chinese = extractChineseOnlyStrict(candidate.text)
+    const chinese = cleanExtractedChineseName(extractChineseOnlyStrict(candidate.text))
     if (chinese) {
       const repaired = repairProductNamePrefix(chinese)
       log(`候选命中中文: ${repaired}`)
@@ -566,7 +623,7 @@ async function extractProductNameByPdfCoords(
   }
   if (ctx.bundle.normalText) {
     const raw = extractProductNameFromText(ctx.bundle.normalText, keyword)
-    const chinese = extractChineseOnlyStrict(raw)
+    const chinese = cleanExtractedChineseName(extractChineseOnlyStrict(raw))
     if (chinese) {
       const repaired = repairProductNamePrefix(chinese)
       log(`${docType} ${keyword} 正则兜底命中中文: ${repaired}`)
@@ -587,7 +644,7 @@ export async function extractProductNameCertificate(
 
   for (const [sourceName, sourceText] of textSources) {
     const rawName = extractProductNameFromText(sourceText, keyword)
-    const chinese = extractChineseOnlyStrict(rawName)
+    const chinese = cleanExtractedChineseName(extractChineseOnlyStrict(rawName))
     if (chinese) {
       const repaired = repairProductNamePrefix(chinese)
       log(`${docType} ${keyword} 文本层命中中文: ${sourceName} -> ${repaired}`)
@@ -596,19 +653,21 @@ export async function extractProductNameCertificate(
   }
 
   const pdfName = await extractProductNameByPdfCoords(ctx, keyword)
-  const chinesePdfName = repairProductNamePrefix(extractChineseOnlyStrict(pdfName))
+  const chinesePdfName = repairProductNamePrefix(cleanExtractedChineseName(extractChineseOnlyStrict(pdfName)))
   if (chinesePdfName) return chinesePdfName
 
   if (!bundle.useOcr) return null
   const sources = buildSources(bundle.normalText, bundle.deepText, bundle.ocrText)
   for (const [sourceName, sourceText] of sources) {
     const rawName = extractProductNameFromText(sourceText, keyword)
-    const chinese = extractChineseOnlyStrict(rawName)
+    const chinese = cleanExtractedChineseName(extractChineseOnlyStrict(rawName))
     if (!chinese) continue
     let finalName = repairProductNamePrefix(chinese)
     if (sourceName === 'OCR识别') {
       finalName = repairProductNamePrefix(
-        correctOcrNameByText(finalName, correctionCandidates, `${docType} ${keyword}`, textSources, 1, log),
+        cleanExtractedChineseName(
+          correctOcrNameByText(finalName, correctionCandidates, `${docType} ${keyword}`, textSources, 1, log),
+        ),
       )
     }
     if (finalName) {
@@ -631,11 +690,13 @@ export async function extractProductNameCertificate(
       .filter((line) => line.centerY >= anchorY - 10 && line.centerY <= anchorY + 15 && line.x0 > keywordLine.x1 - 10)
       .sort((a, b) => a.centerY - b.centerY || a.x0 - b.x0)
     for (const candidate of [...upper, ...sameRow]) {
-      const chinese = extractChineseOnlyStrict(candidate.text)
+      const chinese = cleanExtractedChineseName(extractChineseOnlyStrict(candidate.text))
       if (!chinese) continue
       let finalName = repairProductNamePrefix(chinese)
       finalName = repairProductNamePrefix(
-        correctOcrNameByText(finalName, correctionCandidates, `${docType} ${keyword}`, textSources, 1, log),
+        cleanExtractedChineseName(
+          correctOcrNameByText(finalName, correctionCandidates, `${docType} ${keyword}`, textSources, 1, log),
+        ),
       )
       if (finalName) {
         log(`${docType} ${keyword} OCR 空间定位命中中文，第 ${pageIndex + 1} 页: ${finalName}`)
@@ -734,7 +795,7 @@ async function extractProjectNameAcceptanceCorrection(ctx: DocContext): Promise<
   for (const [sourceName, sourceText] of textSources) {
     const name = extractProjectName(sourceText)
     if (!name) continue
-    const chinese = extractChineseOnly(name).trim()
+    const chinese = cleanExtractedChineseName(extractChineseOnly(name))
     if (chinese) {
       log(`${docType} 项目名称文本层命中: ${sourceName} -> ${chinese}`)
       return chinese
@@ -745,11 +806,13 @@ async function extractProjectNameAcceptanceCorrection(ctx: DocContext): Promise<
   for (const [sourceName, sourceText] of sources) {
     const name = extractProjectName(sourceText)
     if (!name) continue
-    const chinese = extractChineseOnly(name).trim()
+    const chinese = cleanExtractedChineseName(extractChineseOnly(name))
     if (!chinese) continue
     let finalName: string | null = chinese
     if (sourceName === 'OCR识别') {
-      finalName = correctOcrNameByText(chinese, candidates, `${docType} 项目名称`, textSources, 1, log)
+      finalName = cleanExtractedChineseName(
+        correctOcrNameByText(chinese, candidates, `${docType} 项目名称`, textSources, 1, log),
+      )
     }
     if (finalName) {
       log(`${docType} 项目名称来源: ${sourceName} -> ${finalName}`)

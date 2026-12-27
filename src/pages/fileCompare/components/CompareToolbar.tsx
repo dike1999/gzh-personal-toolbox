@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Files, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, CircleDot, ClipboardList, Files, RefreshCw, Square, Trash2 } from 'lucide-react'
 import type { FileCompareModel } from '../useFileCompare'
 import CompareFileCard from './CompareFileCard'
 import './CompareToolbar.css'
@@ -68,6 +68,31 @@ export default function CompareToolbar({ model }: { model: FileCompareModel }) {
             >
               {chipText}
             </span>
+          )}
+          <button
+            type="button"
+            className={`cmp-btn cmp-record-btn${model.records.recording ? ' is-active' : ''}`}
+            aria-pressed={model.records.recording}
+            onClick={model.toggleRecording}
+            title={
+              model.records.recording
+                ? '正在记录每次比对；点击停止记录'
+                : '开启后，每次比对完成自动收进「比对记录」'
+            }
+          >
+            <CircleDot size={13} />
+            {model.records.recording ? '记录中' : '开始记录'}
+          </button>
+          {(model.records.recording || model.records.combos.length > 0) && (
+            <button
+              type="button"
+              className="cmp-btn"
+              onClick={() => model.records.setPanelOpen(true)}
+              title="查看比对记录、标记最佳导出版并导出 Excel"
+            >
+              <ClipboardList size={13} />
+              比对记录 {model.records.combos.length}
+            </button>
           )}
           {model.running && (
             <button className="cmp-btn" onClick={model.cancel} title="取消比对（Esc）">

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   CiphertextApi,
+  CompareApi,
   DocRenameApi,
   EmailDraftApi,
   PdfApi,
@@ -23,6 +24,13 @@ const ciphertextApi: CiphertextApi = {
 }
 
 contextBridge.exposeInMainWorld('ciphertextApi', ciphertextApi)
+
+const compareApi: CompareApi = {
+  exportExcel: (payload) => ipcRenderer.invoke('compare:export-excel', payload),
+  showExported: (filePath) => ipcRenderer.invoke('compare:show-exported', filePath),
+}
+
+contextBridge.exposeInMainWorld('compareApi', compareApi)
 
 const pdfApi: PdfApi = {
   pauseBatch: (kind, paused) => ipcRenderer.invoke('pdf:pause', kind, paused),

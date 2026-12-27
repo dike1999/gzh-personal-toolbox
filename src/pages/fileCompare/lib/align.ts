@@ -13,6 +13,7 @@ import type {
 import { calibrationOverride } from './calibration.ts'
 import { boxOverlapsAny, checkboxDiffItem, compareCharText, labelDiffItem, missingFieldItem } from './diff.ts'
 import { buildPageFields } from './fields.ts'
+import { extractDocIdentity } from './identity.ts'
 
 interface NormBox {
   x0: number
@@ -324,6 +325,8 @@ export function compareDocuments(
   const pageFieldsB: PageFields[] = docB.pages.map((page, index) =>
     calibrateFields(page, baseFieldsB[index], calibrationRules),
   )
+  const identityA = extractDocIdentity(docA, pageFieldsA)
+  const identityB = extractDocIdentity(docB, pageFieldsB)
   let ocrRuns = 0
   for (const page of docA.pages) ocrRuns += page.runs.filter((run) => run.source === 'ocr').length
   for (const page of docB.pages) ocrRuns += page.runs.filter((run) => run.source === 'ocr').length
@@ -557,5 +560,7 @@ export function compareDocuments(
     pageDiffCounts,
     ocrRegions: ocrRuns,
     warnings,
+    identityA,
+    identityB,
   }
 }

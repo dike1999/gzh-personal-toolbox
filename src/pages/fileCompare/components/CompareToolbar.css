@@ -108,6 +108,21 @@
   background: color-mix(in oklab, var(--color-accent) 88%, black);
 }
 
+.cmp-record-btn.is-active {
+  border-color: var(--color-bad);
+  background: var(--color-bad-soft);
+  color: var(--color-bad);
+}
+
+.cmp-record-btn.is-active:hover:not(:disabled) {
+  border-color: var(--color-bad);
+  color: var(--color-bad);
+}
+
+.cmp-record-btn.is-active svg {
+  fill: currentColor;
+}
+
 .cmp-files {
   display: inline-flex;
   align-items: center;

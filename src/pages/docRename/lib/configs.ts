@@ -1,5 +1,6 @@
 import type { DocConfig, DocContext } from './types'
 import {
+  cleanExtractedChineseName,
   detectCorrectedTitle,
   extractCertificateNumberNearestTitle,
   extractProjectName,
@@ -21,7 +22,7 @@ import {
 function chineseOnly(value: string | null): string | null {
   if (!value) return null
   const matches = value.match(/[\u4e00-\u9fff]+/g)
-  return matches ? matches.join('') : value
+  return cleanExtractedChineseName(matches ? matches.join('') : value)
 }
 
 function techDocTitle(ctx: DocContext): string {
