@@ -1,6 +1,7 @@
 import { useBatchSlot } from '../../hooks/useBatchSlot'
 import { useRef, useState } from 'react'
 import { useToolTask } from '../../hooks/useToolTask'
+import { cancelOcr } from '../../lib/ocr'
 import { checkCancelled } from './lib/batch'
 import { processPdf } from './lib/processor'
 import type { CiphertextOptions } from './lib/processor'
@@ -29,6 +30,7 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
     if (!active.current) return
     active.current.abort()
     slot.finish()
+    cancelOcr()
     setCancelling(true)
     setProgress('正在取消，已进入写出阶段的完整文件将保留')
   }

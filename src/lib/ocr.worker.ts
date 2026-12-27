@@ -10,6 +10,18 @@ const ortWasmPaths = {
 }
 env.wasm.wasmPaths = ortWasmPaths
 env.wasm.numThreads = 1
+env.logLevel = 'error'
+
+function filterOrtWarnings(): void {
+  const wrap = (original: (...args: unknown[]) => void) => (...args: unknown[]) => {
+    if (args.some((arg) => typeof arg === 'string' && arg.includes('[W:onnxruntime:'))) return
+    original(...args)
+  }
+  console.warn = wrap(console.warn.bind(console))
+  console.error = wrap(console.error.bind(console))
+}
+
+filterOrtWarnings()
 
 // 桌面端打包后页面为 file:// 协议，模型通过 Blob URL 读取，不依赖 HTTP 服务。
 if (self.location.protocol === 'file:') {

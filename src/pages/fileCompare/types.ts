@@ -17,6 +17,7 @@ export interface TextRun {
   box: Box
   source: 'text' | 'ocr'
   score: number
+  group?: string
 }
 
 export interface CheckboxModel {
@@ -37,6 +38,7 @@ export interface ImageRegion {
   imageWidth: number
   imageHeight: number
   objectId: string
+  hasInk?: boolean
 }
 
 export interface PageData {
@@ -130,6 +132,7 @@ export interface OverlayMark {
 export interface DiffItem {
   id: string
   page: number
+  pages?: number[]
   location: string
   type: DiffType
   isFilled: boolean

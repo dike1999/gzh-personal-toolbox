@@ -41,7 +41,10 @@ export function sortFilledFirst(diffs: DiffItem[]): DiffItem[] {
 export function countDiffsByPage(diffs: DiffItem[], pageCount: number): number[] {
   const counts = new Array(Math.max(0, pageCount)).fill(0)
   for (const diff of diffs) {
-    if (diff.page >= 1 && diff.page <= counts.length) counts[diff.page - 1] += 1
+    const pages = diff.pages?.length ? diff.pages : [diff.page]
+    for (const page of pages) {
+      if (page >= 1 && page <= counts.length) counts[page - 1] += 1
+    }
   }
   return counts
 }

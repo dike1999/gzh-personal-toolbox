@@ -2,6 +2,7 @@ import './CiphertextPage.css'
 import OcrBootOverlay from '../../components/OcrBootOverlay'
 import { useOcrBooting } from '../../hooks/useOcrBooting'
 import { useToolShortcuts } from '../../hooks/useToolShortcuts'
+import { OCR_BOOT_SOURCE } from '../../lib/ocrStatus'
 import CiphertextToolbar from './components/CiphertextToolbar'
 import CiphertextFileTable from './components/CiphertextFileTable'
 import CiphertextPreview from './components/CiphertextPreview'
@@ -10,7 +11,7 @@ import { useCiphertext } from './useCiphertext'
 
 export default function CiphertextPage() {
   const model = useCiphertext()
-  const bootingOcr = useOcrBooting('ppocr')
+  const bootingOcr = useOcrBooting(OCR_BOOT_SOURCE)
   useToolShortcuts('ciphertext', {
     open: model.running ? undefined : model.pickFiles,
     start: model.running ? undefined : model.run,

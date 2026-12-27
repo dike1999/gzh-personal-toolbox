@@ -4,11 +4,11 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import jsQR from 'jsqr'
 import type { DocLine, OcrPage, PageData } from './types'
 import { normalizeCjkText } from './cjk'
-import { setOcrBooting } from '../../../lib/ocrStatus'
+import { prepareOcr, recognizeImage } from '../../../lib/ocr'
+import { ocrLinesToPage, resolveOcrScale } from './ocrPage'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 
-const OCR_DPI = 150
 const QR_ZOOM = 4
 const QR_CROP_RIGHT = 0.25
 const QR_CROP_BOTTOM = 0.16
@@ -135,20 +135,6 @@ export async function readPageData(pdf: PDFDocumentProxy, pageNumber: number): P
   return result
 }
 
-let idle: number | undefined
-let ocrWorkerPromise: Promise<Awaited<ReturnType<typeof importWorker>>> | null = null
-
-async function importWorker() {
-  const { createWorker } = await import('tesseract.js')
-  return createWorker('chi_sim', 1, {
-    workerPath: './tesseract/worker.min.js',
-    corePath: './tesseract/core',
-    langPath: './tesseract/lang',
-    workerBlobURL: false,
-    logger: () => undefined,
-  })
-}
-
 async function renderPageCanvas(page: PDFPageProxy, scale: number): Promise<HTMLCanvasElement> {
   const viewport = page.getViewport({ scale })
   const canvas = document.createElement('canvas')
@@ -160,116 +146,40 @@ async function renderPageCanvas(page: PDFPageProxy, scale: number): Promise<HTML
   return canvas
 }
 
-function withCancel<T>(promise: Promise<T>, shouldStop?: () => boolean): Promise<T> {
-  if (!shouldStop) return promise
-  return new Promise<T>((resolve, reject) => {
-    const timer = setInterval(() => {
-      if (shouldStop()) {
-        clearInterval(timer)
-        reject(new Error('已终止'))
-      }
-    }, 100)
-    promise.then(
-      (value) => {
-        clearInterval(timer)
-        resolve(value)
-      },
-      (error) => {
-        clearInterval(timer)
-        reject(error)
-      },
-    )
-  })
-}
-
 export async function ocrPdfPages(
   pdf: PDFDocumentProxy,
   maxPages: number,
   onProgress?: (message: string) => void,
   shouldStop?: () => boolean,
 ): Promise<OcrPage[]> {
-  window.clearTimeout(idle)
-  const scale = OCR_DPI / 72
-  if (!ocrWorkerPromise) {
-    setOcrBooting('tesseract', true)
-    ocrWorkerPromise = importWorker()
-      .catch((error) => {
-        ocrWorkerPromise = null
-        throw error
-      })
-      .finally(() => {
-        setOcrBooting('tesseract', false)
-      })
-  }
-  const worker = await withCancel(ocrWorkerPromise, shouldStop)
-  const results: OcrPage[] = []
   const pageCount = Math.min(pdf.numPages, maxPages)
+  if (pageCount <= 0) return []
+  if (shouldStop?.()) throw new Error('已终止')
+  await prepareOcr()
+  if (shouldStop?.()) throw new Error('已终止')
+  const results: OcrPage[] = []
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
     if (shouldStop?.()) throw new Error('已终止')
     onProgress?.(`OCR 识别第 ${pageNumber}/${pageCount} 页`)
     const page = await pdf.getPage(pageNumber)
-    const canvas = await renderPageCanvas(page, scale)
-    const result = await withCancel(worker.recognize(canvas, {}, { blocks: true }), shouldStop)
-      .finally(() => { canvas.width = canvas.height = 0; page.cleanup() })
-    if (shouldStop?.()) throw new Error('已终止')
-    const data = result.data as unknown as {
-      text?: string
-      blocks?: Array<{
-        paragraphs?: Array<{
-          lines?: Array<{
-            text?: string
-            bbox?: { x0: number; y0: number; x1: number; y1: number }
-          }>
-        }>
-      }>
+    let canvas: HTMLCanvasElement | null = null
+    try {
+      const viewport = page.getViewport({ scale: 1 })
+      const scale = resolveOcrScale(viewport.width, viewport.height)
+      canvas = await renderPageCanvas(page, scale)
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      if (!context) throw new Error('无法读取页面图像')
+      const image = context.getImageData(0, 0, canvas.width, canvas.height)
+      canvas.width = canvas.height = 0
+      const lines = await recognizeImage(image.data, image.width, image.height)
+      if (shouldStop?.()) throw new Error('已终止')
+      results.push(ocrLinesToPage(lines, scale))
+    } finally {
+      if (canvas) canvas.width = canvas.height = 0
+      page.cleanup()
     }
-    const lines: DocLine[] = []
-    for (const block of data.blocks ?? []) {
-      for (const paragraph of block.paragraphs ?? []) {
-        for (const line of paragraph.lines ?? []) {
-          const text = (line.text ?? '').trim()
-          if (!text || !line.bbox) continue
-          lines.push({
-            text,
-            x0: line.bbox.x0 / scale,
-            x1: line.bbox.x1 / scale,
-            y0: line.bbox.y0 / scale,
-            y1: line.bbox.y1 / scale,
-            centerY: (line.bbox.y0 + line.bbox.y1) / 2 / scale,
-          })
-        }
-      }
-    }
-    if (!lines.length && data.text) {
-      data.text.split(/\r?\n/).forEach((text, index) => {
-        const value = text.trim()
-        if (!value) return
-        const y = index * 20
-        lines.push({ text: value, x0: 0, x1: 1000, y0: y, y1: y + 18, centerY: y + 9 })
-      })
-    }
-    lines.sort((a, b) => a.centerY - b.centerY || a.x0 - b.x0)
-    results.push({ lines, text: lines.map((line) => line.text).join('\n') })
   }
   return results
-}
-
-export async function terminateOcrWorker(): Promise<void> {
-  window.clearTimeout(idle)
-  const pending = ocrWorkerPromise
-  ocrWorkerPromise = null
-  if (!pending) return
-  try {
-    const worker = await pending
-    await worker.terminate()
-  } catch {
-    // worker already failed
-  }
-}
-
-export function releaseOcrWhenIdle() {
-  window.clearTimeout(idle)
-  idle = window.setTimeout(() => void terminateOcrWorker(), 120000)
 }
 
 function clonePixels(source: Uint8ClampedArray): Uint8ClampedArray {

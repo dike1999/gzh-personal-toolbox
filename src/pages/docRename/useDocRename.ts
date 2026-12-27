@@ -9,7 +9,7 @@ import {
   processSingleFile,
   type ProcessingStage,
 } from './lib/processor'
-import { terminateOcrWorker, releaseOcrWhenIdle } from './lib/pdf'
+import { cancelOcr } from '../../lib/ocr'
 
 interface DocRenameOptions {
   qrTargetText: string
@@ -134,7 +134,7 @@ export function useDocRename(): DocRenameModel {
     setCanceling(true)
     log('已请求终止处理，正在中断当前任务…')
     void window.docRenameApi.abortFetch()
-    void terminateOcrWorker()
+    cancelOcr()
   }
 
   async function pickFolder() {
@@ -268,7 +268,6 @@ export function useDocRename(): DocRenameModel {
       const summary = `${stopped ? '已取消' : '处理结束'}，成功 ${results.length - failed.size}，失败 ${failed.size}`
       log(summary)
       setProgress({ done: results.length, total: queue.length, current: summary })
-      releaseOcrWhenIdle()
       await history.record(moves)
       slot.finish()
       setRunning(false)

@@ -158,7 +158,7 @@ src/
     fileCompare/          文件比对
       components/         文件选择、双页对照、差异清单
       lib/                PDF 元素提取、字段对齐、字符级 diff
-  lib/ocr.ts              共享本地 OCR（RapidOCR worker）
+  lib/ocr.ts              共享本地 OCR（PP-OCRv5 Worker）
   App.css / tokens.css    全局设计 token、外壳与通用状态
   shared/                 工具注册表与进程间类型
 scripts/

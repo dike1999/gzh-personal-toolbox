@@ -9,7 +9,7 @@ import {
   extractReceiptNumber,
   extractReceiptNumberReview,
   extractVerifyCodeFromFilename,
-} from './text'
+} from './text.ts'
 import {
   extractDateAcceptanceCorrection,
   extractDateCertificate,
@@ -17,7 +17,7 @@ import {
   extractDatePaymentNotice,
   extractDateReceipt,
   extractDateReviewNotice,
-} from './dates'
+} from './dates.ts'
 
 function chineseOnly(value: string | null): string | null {
   if (!value) return null

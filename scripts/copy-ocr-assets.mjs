@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 const root = process.cwd()
 const bundledOcr = path.join(root, 'resources/ocr')
 const ort = path.join(root, 'node_modules/onnxruntime-web/dist')
-const tesseractDist = path.join(root, 'node_modules/tesseract.js/dist')
-const tesseractCore = path.join(root, 'node_modules/tesseract.js-core')
-const tesseractLang = path.join(root, 'node_modules/@tesseract.js-data/chi_sim/4.0.0_best_int')
 const publicOcr = path.join(root, 'public/ocr')
 const publicOrt = path.join(root, 'src/assets/ort')
 const publicTesseract = path.join(root, 'public/tesseract')
@@ -82,8 +79,7 @@ async function copyV5Model(model) {
 
 await mkdir(publicOcr, { recursive: true })
 await mkdir(publicOrt, { recursive: true })
-await mkdir(path.join(publicTesseract, 'core'), { recursive: true })
-await mkdir(path.join(publicTesseract, 'lang'), { recursive: true })
+await rm(publicTesseract, { recursive: true, force: true })
 
 for (const model of V5_MODELS) {
   await copyV5Model(model)
@@ -101,17 +97,4 @@ for (const name of [
   await copyFile(path.join(ort, name), path.join(publicOrt, name))
 }
 
-await copyFile(path.join(tesseractDist, 'worker.min.js'), path.join(publicTesseract, 'worker.min.js'))
-for (const name of [
-  'tesseract-core-lstm.wasm.js',
-  'tesseract-core-simd-lstm.wasm.js',
-  'tesseract-core-relaxedsimd-lstm.wasm.js',
-]) {
-  await copyFile(path.join(tesseractCore, name), path.join(publicTesseract, 'core', name))
-}
-await copyFile(
-  path.join(tesseractLang, 'chi_sim.traineddata.gz'),
-  path.join(publicTesseract, 'lang', 'chi_sim.traineddata.gz'),
-)
-
-console.log('OCR assets prepared in public/ocr, public/ort and public/tesseract')
+console.log('OCR assets prepared in public/ocr and src/assets/ort')

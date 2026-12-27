@@ -1,6 +1,7 @@
 import './FileComparePage.css'
 import OcrBootOverlay from '../../components/OcrBootOverlay'
 import { useOcrBooting } from '../../hooks/useOcrBooting'
+import { OCR_BOOT_SOURCE } from '../../lib/ocrStatus'
 import CompareDiffPanel from './components/CompareDiffPanel'
 import CompareRecordsPanel from './components/CompareRecordsPanel'
 import CompareToolbar from './components/CompareToolbar'
@@ -10,7 +11,7 @@ import { useCompareShortcuts } from './useCompareShortcuts'
 
 export default function FileComparePage() {
   const model = useFileCompare()
-  const bootingOcr = useOcrBooting('ppocr') && model.running
+  const bootingOcr = useOcrBooting(OCR_BOOT_SOURCE) && model.running
   useCompareShortcuts(model)
 
   return (

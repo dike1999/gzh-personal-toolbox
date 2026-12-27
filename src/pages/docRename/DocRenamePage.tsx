@@ -2,6 +2,7 @@ import './DocRenamePage.css'
 import OcrBootOverlay from '../../components/OcrBootOverlay'
 import { useOcrBooting } from '../../hooks/useOcrBooting'
 import { useToolShortcuts } from '../../hooks/useToolShortcuts'
+import { OCR_BOOT_SOURCE } from '../../lib/ocrStatus'
 import { useDocRename } from './useDocRename'
 import DocRenameToolbar from './components/DocRenameToolbar'
 import DocRenameTable from './components/DocRenameTable'
@@ -12,7 +13,7 @@ const STAGES = ['读取文件', '解析文本', '识别类型', '匹配字段', 
 
 export default function DocRenamePage() {
   const model = useDocRename()
-  const bootingOcr = useOcrBooting('tesseract')
+  const bootingOcr = useOcrBooting(OCR_BOOT_SOURCE)
   useToolShortcuts('doc-rename', {
     open: model.running ? undefined : model.pickFiles,
     start: model.running ? undefined : () => model.start(false),

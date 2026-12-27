@@ -308,6 +308,62 @@ function pairedLabel(a: string, b: string): string {
   return a || b
 }
 
+const VERIFY_CODE_LOCATION = /(?:^|·\s*)校验码$/
+
+function formatPageSpan(pages: number[]): string {
+  const sorted = Array.from(new Set(pages)).sort((a, b) => a - b)
+  const parts: string[] = []
+  let start = sorted[0]
+  let prev = sorted[0]
+  for (let index = 1; index <= sorted.length; index += 1) {
+    const current = sorted[index]
+    if (current === prev + 1) {
+      prev = current
+      continue
+    }
+    parts.push(start === prev ? `${start}` : `${start}–${prev}`)
+    start = current
+    prev = current
+  }
+  return parts.join('、')
+}
+
+function mergeRepeatedVerifyCodes(diffs: DiffItem[]): DiffItem[] {
+  const groups = new Map<string, DiffItem[]>()
+  const result: DiffItem[] = []
+  for (const diff of diffs) {
+    if (!VERIFY_CODE_LOCATION.test(diff.location)) {
+      result.push(diff)
+      continue
+    }
+    const key = `${diff.type}\u0000${diff.hasOcr ? 1 : 0}\u0000${diff.aText}\u0000${diff.bText}`
+    const list = groups.get(key) ?? []
+    list.push(diff)
+    groups.set(key, list)
+  }
+  for (const list of groups.values()) {
+    const pages = Array.from(
+      new Set(list.flatMap((diff) => (diff.pages?.length ? diff.pages : [diff.page]))),
+    ).sort((a, b) => a - b)
+    if (list.length < 2 || pages.length < 2) {
+      result.push(...list)
+      continue
+    }
+    list.sort((a, b) => a.page - b.page)
+    const first = list[0]
+    const span = formatPageSpan(pages)
+    result.push({
+      ...first,
+      id: `${first.id}-merged`,
+      page: pages[0],
+      pages,
+      location: `第 ${span} 页 · 校验码`,
+      reason: `${first.reason}；同值校验码在第 ${span} 页重复出现，已合并为一条`,
+    })
+  }
+  return result
+}
+
 export function compareDocuments(
   docA: DocumentData,
   docB: DocumentData,
@@ -385,7 +441,6 @@ export function compareDocuments(
       const b = fieldsB[bi]
       const highlighted = boxOverlapsAny(a.box, highlightsA) || boxOverlapsAny(b.box, highlightsB)
       const hasOcr = a.hasOcr || b.hasOcr
-      const bothOcr = a.hasOcr && b.hasOcr
       const valueBoxA = valueBox(a)
       const valueBoxB = valueBox(b)
       const orderY = Math.min(a.box.y0, b.box.y0)
@@ -423,7 +478,7 @@ export function compareDocuments(
         orderX,
         valueStartA: a.valueStart,
         valueStartB: b.valueStart,
-        ignoreSpaces: bothOcr,
+        ignoreSpaces: hasOcr,
       })
       if (item) diffs.push(item)
     }
@@ -530,7 +585,8 @@ export function compareDocuments(
     }
   }
 
-  diffs.sort(
+  const mergedDiffs = mergeRepeatedVerifyCodes(diffs)
+  mergedDiffs.sort(
     (a, b) =>
       Number(b.isFilled) - Number(a.isFilled) ||
       Number(a.hasOcr) - Number(b.hasOcr) ||
@@ -541,8 +597,11 @@ export function compareDocuments(
       a.id.localeCompare(b.id),
   )
   const pageDiffCounts = new Array(pageCount).fill(0)
-  for (const diff of diffs) {
-    if (diff.page >= 1 && diff.page <= pageCount) pageDiffCounts[diff.page - 1] += 1
+  for (const diff of mergedDiffs) {
+    const pages = diff.pages?.length ? diff.pages : [diff.page]
+    for (const page of pages) {
+      if (page >= 1 && page <= pageCount) pageDiffCounts[page - 1] += 1
+    }
   }
   return {
     pageCount,
@@ -556,7 +615,7 @@ export function compareDocuments(
     highlightsB: pagePairs.map((pair) => pair.b === null ? [] : docB.pages[pair.b].highlights),
     fieldRegionsA: pagePairs.map((pair) => pair.a === null ? [] : fieldRegionsOf(pageFieldsA[pair.a])),
     fieldRegionsB: pagePairs.map((pair) => pair.b === null ? [] : fieldRegionsOf(pageFieldsB[pair.b])),
-    diffs,
+    diffs: mergedDiffs,
     pageDiffCounts,
     ocrRegions: ocrRuns,
     warnings,

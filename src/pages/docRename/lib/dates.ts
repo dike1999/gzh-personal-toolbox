@@ -1,5 +1,5 @@
 import type { DocContext, DocLine } from './types'
-import { buildSources } from './text'
+import { buildSources } from './text.ts'
 
 interface DateInfo {
   date: string

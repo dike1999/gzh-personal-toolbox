@@ -123,6 +123,10 @@ test('角色校正与页码统计', () => {
   assert.equal(applied[1], diffs[1])
   assert.deepEqual(countDiffsByPage(applied, 3), [1, 1, 0])
   assert.deepEqual(
+    countDiffsByPage([{ ...makeDiff('merged'), pages: [1, 3] }], 4),
+    [1, 0, 1, 0],
+  )
+  assert.deepEqual(
     applyRoleOverrides(diffs, new Map([['b', false]])).map((diff) => diff.isFilled),
     [true, false],
   )
@@ -161,16 +165,104 @@ test('文本层严格区分标点与漏字', () => {
   assert.ok(missing.aSpans.some((span) => span.kind === 'removed' && span.text.includes('1003')))
 })
 
-test('双边 OCR 忽略纯空格，文本与 OCR 混合字段严格上报空格差异', () => {
+test('涉及 OCR 的字段忽略纯空格，纯文本字段仍严格上报空格差异', () => {
   const ocrA = run('a', 'Alpha 42', [100, 100, 180, 112], 'ocr')
   const ocrB = run('b', 'Alpha42', [100, 100, 172, 112], 'ocr')
   assert.equal(compareDocuments(docData([ocrA]), docData([ocrB])).diffs.length, 0)
 
   const textA = run('a', 'Alpha 42', [100, 100, 180, 112], 'text')
-  const mixed = compareDocuments(docData([textA]), docData([ocrB])).diffs
-  assert.equal(mixed.length, 1)
-  assert.equal(mixed[0].type, '空格符号不符')
-  assert.equal(mixed[0].hasOcr, true)
+  assert.equal(compareDocuments(docData([textA]), docData([ocrB])).diffs.length, 0)
+
+  const textB = run('b', 'Alpha42', [100, 100, 172, 112], 'text')
+  const textOnly = compareDocuments(docData([textA]), docData([textB])).diffs
+  assert.equal(textOnly.length, 1)
+  assert.equal(textOnly[0].type, '空格符号不符')
+})
+
+test('同一 OCR 区域被拆成重叠的同行框会合并并补空格', () => {
+  const line1 = run('l1', '美国美敦力施美敦股份有限公司', [50, 100, 400, 112], 'ocr')
+  line1.group = 'p1-r1'
+  const line2 = run('l2', 'Medtronic Xomed,', [50, 114, 280, 126], 'ocr')
+  line2.group = 'p1-r1'
+  const line3 = run('l3', 'Inc.', [278, 114, 330, 126], 'ocr')
+  line3.group = 'p1-r1'
+  const fields = buildPageFields(pageData([line1, line2, line3])).fields
+  const merged = fields.find((field) => field.text.includes('Medtronic Xomed, Inc.'))
+  assert.ok(merged)
+  assert.equal(fields.some((field) => field.text === 'Inc.'), false)
+})
+
+test('同一 OCR 区域的相邻短行合并，不同区域不合并', () => {
+  const line1 = run('a', '一次性使用神经刺激探头', [100, 100, 300, 112], 'ocr')
+  line1.group = 'p1-r1'
+  const line2 = run('b', 'Nim Probe', [100, 114, 180, 126], 'ocr')
+  line2.group = 'p1-r1'
+  const same = buildPageFields(pageData([line1, line2])).fields
+  assert.ok(same.some((field) => field.text === '一次性使用神经刺激探头 Nim Probe'))
+
+  const other1 = run('c', '植入式心脏起搏器', [100, 200, 260, 212], 'ocr')
+  other1.group = 'p1-r2'
+  const other2 = run('d', 'Medtronic Inc', [100, 214, 220, 226], 'ocr')
+  other2.group = 'p1-r3'
+  const separate = buildPageFields(pageData([other1, other2])).fields
+  assert.equal(separate.some((field) => field.text.includes('植入式心脏起搏器Medtronic')), false)
+})
+
+test('同行被拆开的文件名 run 会合并并补空格，标签与数值不合并', () => {
+  const part1 = run('n1', 'CH1.4 附件1', [38.4, 439.8, 88.7, 448.8])
+  const part2 = run('n2', '纠错内容声明.docx', [95.7, 439.8, 172.5, 448.8])
+  const fnFields = buildPageFields(pageData([part1, part2])).fields
+  assert.ok(fnFields.some((field) => field.text === 'CH1.4 附件1 纠错内容声明.docx'))
+  assert.equal(fnFields.some((field) => field.text === 'CH1.4 附件1'), false)
+
+  const label = run('l', '注册人所在地', [108, 600, 162, 609])
+  const value = run('v', '美国', [173.4, 600, 191.4, 609])
+  const separate = buildPageFields(pageData([label, value])).fields
+  assert.ok(separate.some((field) => field.text === '注册人所在地'))
+  assert.ok(separate.some((field) => field.text === '美国'))
+})
+
+test('OCR 段落不会吞并下方相邻文本层行', () => {
+  const ocr = run(
+    'ocr',
+    '（二）提请国家药监局医疗器械注册管理司向有关部门和申请人所在地的医疗器械监督管理部门进行通报;',
+    [64.8, 611.4, 500, 626.6],
+    'ocr',
+  )
+  ocr.group = 'p1-r1'
+  const text = run(
+    'text',
+    '本申请人已认真阅读并知晓上述内容，以及违反有关合规要求带来的后果。本次不勾选',
+    [74, 646.5, 520, 657],
+  )
+  const fields = buildPageFields(pageData([ocr, text])).fields
+  assert.ok(fields.some((field) => field.text === ocr.text))
+  assert.ok(fields.some((field) => field.text === text.text))
+  assert.equal(fields.some((field) => field.text.includes('通报;本申请人')), false)
+})
+
+test('同值校验码跨页合并为一条，不同值不合并', () => {
+  const makePage = (pageNo, code) => ({
+    ...pageData([
+      run(`label-${pageNo}`, '校验码：', [100, 60, 160, 72]),
+      run(`code-${pageNo}`, code, [170, 60, 300, 72], 'ocr'),
+    ]),
+    page: pageNo,
+  })
+  const docFor = (pages) => ({ name: 'synthetic.pdf', path: '/synthetic.pdf', pages })
+  const sameA = docFor([1, 2, 3, 4].map((pageNo) => makePage(pageNo, 'NEW123456')))
+  const sameB = docFor([1, 2, 3, 4].map((pageNo) => makePage(pageNo, 'OLD123456')))
+  const result = compareDocuments(sameA, sameB)
+  assert.equal(result.diffs.length, 1)
+  assert.equal(result.diffs[0].location, '第 1–4 页 · 校验码')
+  assert.deepEqual(result.diffs[0].pages, [1, 2, 3, 4])
+  assert.deepEqual(result.pageDiffCounts, [1, 1, 1, 1])
+
+  const mixedA = docFor([1, 2].map((pageNo) => makePage(pageNo, 'NEW123456')))
+  const mixedB = docFor([makePage(1, 'OLD123456'), makePage(2, 'OTHER654321')])
+  const mixed = compareDocuments(mixedA, mixedB)
+  assert.equal(mixed.diffs.length, 2)
+  assert.equal(mixed.diffs.some((diff) => diff.pages), false)
 })
 
 test('OCR 字段忽略全半角标点差异，文本层仍严格区分', () => {

@@ -4,6 +4,7 @@ import { useFileDrop } from '../../hooks/useFileQueue'
 import { useToolTask } from '../../hooks/useToolTask'
 import { useBatchSlot } from '../../hooks/useBatchSlot'
 import { shouldUseConservativeOcr } from '../../lib/device'
+import { cancelOcr } from '../../lib/ocr'
 import { compareDocuments } from './lib/align'
 import {
   addCalibrationRule,
@@ -123,6 +124,10 @@ function friendlyError(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   if (/password|encrypt/i.test(message)) return '文件已加密，请先解除密码后再比对'
   if (/invalid pdf|structure|format/i.test(message)) return 'PDF 文件无法解析，请确认文件完整'
+  if (/OCR/i.test(message)) {
+    return /启动/.test(message) ? 'OCR 服务启动失败，请重试' : '图片文字识别未完成，请重试'
+  }
+  if (/渲染/.test(message)) return '页面渲染异常，请重试'
   return '比对失败，请确认两份文件均可正常打开后重试'
 }
 
@@ -292,6 +297,7 @@ export function useFileCompare(): FileCompareModel {
     if (!running) return
     runIdRef.current += 1
     slot.finish()
+    cancelOcr()
     setRunning(false)
     setProgress(null)
     setCancelled(true)

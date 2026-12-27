@@ -159,8 +159,11 @@ export function summarizeVersion(version: CompareRecordVersion): DiffStats {
 }
 
 export function locationDetail(location: string): string {
-  const stripped = location.replace(/^第\s*\d+\s*页\s*[·•-]?\s*/, '').trim()
-  return stripped || '正文'
+  const match = /^第\s*(\d+(?:\s*[–\-~、]\s*\d+)*)\s*页\s*[·•-]?\s*/.exec(location)
+  if (!match) return location.trim() || '正文'
+  const detail = location.slice(match[0].length).trim() || '正文'
+  const pageSpan = match[1].trim()
+  return /[–\-~、]/.test(pageSpan) ? `${detail}（第 ${pageSpan} 页）` : detail
 }
 
 function toExportDiff(diff: DiffItem, reviewed: ReadonlySet<string>): CompareExportDiff {

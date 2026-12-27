@@ -3,6 +3,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { shouldUseConservativeOcr } from '../../../lib/device'
 import { prepareOcr, recognizeImage } from '../../../lib/ocr'
+import type { OcrLine } from '../../../lib/ocr'
 import type {
   Box,
   CheckboxModel,
@@ -15,7 +16,7 @@ import type {
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 
-const OCR_SCALE = 3
+const OCR_SCALE = 4
 const MAX_OCR_PIXELS = 12_000_000
 const CONSERVATIVE_OCR = shouldUseConservativeOcr()
 const OCR_CONCURRENCY = CONSERVATIVE_OCR ? 1 : 2
@@ -67,7 +68,55 @@ interface PageDraft {
   highlights: Box[]
   hLines: HLine[]
   imageRegions: ImageRegion[]
-  checkboxCandidates: Array<{ box: Box; source: 'vector' | 'image' }>
+  checkboxCandidates: Array<{ box: Box; source: 'vector' | 'image'; darkCenter?: boolean }>
+}
+
+interface ImageInkStats {
+  hasInk: boolean
+  darkCenter: boolean
+}
+
+function readImageInkStats(page: PDFPageProxy, objectId: string): ImageInkStats | undefined {
+  if (!objectId) return undefined
+  let image: { width?: number; height?: number; kind?: number; data?: Uint8Array } | undefined
+  try {
+    if (page.objs.has(objectId)) image = page.objs.get(objectId) as typeof image
+    else if (page.commonObjs?.has(objectId)) image = page.commonObjs.get(objectId) as typeof image
+  } catch {
+    return undefined
+  }
+  if (!image?.width || !image.height || !image.data) return undefined
+  const channels = image.kind === 3 ? 4 : image.kind === 2 ? 3 : 0
+  if (!channels) return undefined
+  const { width, height, data } = image
+  if (data.length < width * height * channels) return undefined
+  const step = Math.max(1, Math.floor((width * height) / 120_000))
+  let ink = 0
+  let total = 0
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const offset = (y * width + x) * channels
+      const luma = data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114
+      total += 1
+      if (luma < 170) ink += 1
+    }
+  }
+  const insetX = Math.max(1, Math.round(width * 0.22))
+  const insetY = Math.max(1, Math.round(height * 0.22))
+  let dark = 0
+  let centerTotal = 0
+  for (let y = insetY; y < height - insetY; y += step) {
+    for (let x = insetX; x < width - insetX; x += step) {
+      const offset = (y * width + x) * channels
+      const luma = data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114
+      centerTotal += 1
+      if (luma < 140) dark += 1
+    }
+  }
+  return {
+    hasInk: total > 0 && ink / total > 0.002,
+    darkCenter: centerTotal > 0 && dark / centerTotal > 0.03,
+  }
 }
 
 function normalizeBox(x0: number, y0: number, x1: number, y1: number): Box {
@@ -209,7 +258,7 @@ function extractPageGeometry(page: PDFPageProxy, pageNo: number, width: number, 
   const hLines: HLine[] = []
   const vectorBoxes: Box[] = []
   const imageRegions: ImageRegion[] = []
-  const imageCheckboxes: Box[] = []
+  const imageCheckboxes: Array<{ box: Box; objectId: string }> = []
   return page.getOperatorList().then((ops) => {
     let ctm = [1, 0, 0, 1, 0, 0]
     const stack: number[][] = []
@@ -242,7 +291,7 @@ function extractPageGeometry(page: PDFPageProxy, pageNo: number, width: number, 
         const bh = box.y1 - box.y0
         const aspect = bw / Math.max(bh, 0.1)
         if (bw >= 8 && bh >= 8 && bw <= 26 && bh <= 26 && aspect >= 0.65 && aspect <= 1.55) {
-          imageCheckboxes.push(box)
+          imageCheckboxes.push({ box, objectId })
         }
         if (bw > width * 0.95 && bh > height * 0.95) continue
         imageRegions.push({ box, imageWidth, imageHeight, objectId })
@@ -271,10 +320,34 @@ function extractPageGeometry(page: PDFPageProxy, pageNo: number, width: number, 
       mergedLines.push(current)
     }
     const vectorUnique = dedupeBoxes(vectorBoxes, 2.5)
-    const imageCheckboxUnique = dedupeBoxes(imageCheckboxes, 2.5)
+    const statsCache = new Map<string, ImageInkStats | undefined>()
+    const statsOf = (objectId: string): ImageInkStats | undefined => {
+      if (!objectId) return undefined
+      if (!statsCache.has(objectId)) statsCache.set(objectId, readImageInkStats(page, objectId))
+      return statsCache.get(objectId)
+    }
+    for (const image of imageRegions) {
+      const stats = statsOf(image.objectId)
+      if (stats) image.hasInk = stats.hasInk
+    }
+    const imageCheckboxUnique: Array<{ box: Box; objectId: string }> = []
+    for (const item of imageCheckboxes) {
+      const cx = (item.box.x0 + item.box.x1) / 2
+      const cy = (item.box.y0 + item.box.y1) / 2
+      const duplicate = imageCheckboxUnique.some((other) => {
+        const ox = (other.box.x0 + other.box.x1) / 2
+        const oy = (other.box.y0 + other.box.y1) / 2
+        return Math.abs(cx - ox) <= 2.5 && Math.abs(cy - oy) <= 2.5
+      })
+      if (!duplicate) imageCheckboxUnique.push(item)
+    }
     const mergedCandidates: PageDraft['checkboxCandidates'] = [
       ...vectorUnique.map((box) => ({ box, source: 'vector' as const })),
-      ...imageCheckboxUnique.map((box) => ({ box, source: 'image' as const })),
+      ...imageCheckboxUnique.map((item) => ({
+        box: item.box,
+        source: 'image' as const,
+        darkCenter: statsOf(item.objectId)?.darkCenter,
+      })),
     ]
     const checkboxCandidates: PageDraft['checkboxCandidates'] = []
     for (const candidate of mergedCandidates) {
@@ -394,12 +467,130 @@ function cropRegion(
   return { data: context.getImageData(x0, y0, w, h), region }
 }
 
+function cleanCropBorders(image: ImageData): void {
+  const { width, height, data } = image
+  if (width < 12 || height < 12) return
+  const darkRows = new Uint32Array(height)
+  const darkCols = new Uint32Array(width)
+  let total = 0
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4
+      const luma = data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114
+      if (luma < 190) {
+        darkRows[y] += 1
+        darkCols[x] += 1
+        total += 1
+      }
+    }
+  }
+  if (total === 0 || total / (width * height) > 0.35) return
+  const removeCols = new Uint8Array(width)
+  const removeRows = new Uint8Array(height)
+  let colCount = 0
+  let rowCount = 0
+  for (let x = 0; x < width; x += 1) {
+    if (darkCols[x] > height * 0.75) {
+      removeCols[x] = 1
+      colCount += 1
+    }
+  }
+  for (let y = 0; y < height; y += 1) {
+    if (darkRows[y] > width * 0.75) {
+      removeRows[y] = 1
+      rowCount += 1
+    }
+  }
+  if (!colCount && !rowCount) return
+  if (colCount > width * 0.12 || rowCount > height * 0.12) return
+  const whiten = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return
+    const offset = (y * width + x) * 4
+    data[offset] = 255
+    data[offset + 1] = 255
+    data[offset + 2] = 255
+  }
+  for (let x = 0; x < width; x += 1) {
+    if (!removeCols[x]) continue
+    for (let y = 0; y < height; y += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) whiten(x + dx, y)
+    }
+  }
+  for (let y = 0; y < height; y += 1) {
+    if (!removeRows[y]) continue
+    for (let x = 0; x < width; x += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) whiten(x, y + dy)
+    }
+  }
+}
+
 function overlapsAny(box: Box, others: Box[], ratio = 0.35): boolean {
   return others.some((other) => intersectionRatio(box, other) >= ratio || centerInside(box, other))
 }
 
 function throwIfStopped(shouldStop?: () => boolean): void {
   if (shouldStop?.()) throw new DOMException('已取消比对', 'AbortError')
+}
+
+interface OcrRegionPlan {
+  box: Box
+  hasInk?: boolean
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError'
+}
+
+function canvasHasInk(canvas: HTMLCanvasElement): boolean {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return false
+  const step = Math.max(1, Math.floor(canvas.height / 128))
+  for (let y = 0; y < canvas.height; y += step) {
+    const row = context.getImageData(0, y, canvas.width, 1).data
+    for (let i = 0; i < row.length; i += 4) {
+      const luma = row[i] * 0.299 + row[i + 1] * 0.587 + row[i + 2] * 0.114
+      if (luma < 220) return true
+    }
+  }
+  return false
+}
+
+function detectRenderIssue(
+  canvas: HTMLCanvasElement,
+  draft: PageDraft,
+  regions: OcrRegionPlan[],
+): boolean {
+  const expectsInk =
+    draft.runs.length > 0 ||
+    draft.imageRegions.some((image) => image.hasInk === true) ||
+    draft.checkboxCandidates.some((candidate) => candidate.darkCenter === true)
+  if (expectsInk && !canvasHasInk(canvas)) return true
+  for (const candidate of draft.checkboxCandidates) {
+    if (candidate.source !== 'image' || candidate.darkCenter !== true) continue
+    if (darknessRatio(canvas, candidate.box, draft.width, draft.height) <= 0.03) return true
+  }
+  for (const region of regions) {
+    if (region.hasInk !== true) continue
+    if (regionInkRatio(canvas, region.box, draft.width, draft.height) <= 0.002) return true
+  }
+  return false
+}
+
+function dedupeOcrRegions(regions: OcrRegionPlan[]): OcrRegionPlan[] {
+  const result: OcrRegionPlan[] = []
+  for (const region of regions) {
+    const duplicate = result.find(
+      (other) =>
+        intersectionRatio(region.box, other.box) > 0.75 &&
+        intersectionRatio(other.box, region.box) > 0.75,
+    )
+    if (duplicate) {
+      if (region.hasInk === true) duplicate.hasInk = true
+      continue
+    }
+    result.push({ ...region })
+  }
+  return result
 }
 
 export async function extractDocument(
@@ -461,7 +652,7 @@ export async function extractDocument(
     let totalOcrRegions = 0
     const ocrPlan = drafts.map((draft) => {
       const checkboxBoxes = draft.checkboxCandidates.map((item) => item.box)
-      const regions = dedupeBoxesRegions(
+      const regions = dedupeOcrRegions(
         draft.imageRegions
           .filter((image) => {
             const box = image.box
@@ -469,17 +660,18 @@ export async function extractDocument(
             const bh = box.y1 - box.y0
             if (bw < 16 && bh < 16) return false
             if (bw * bh < 90) return false
+            if (image.hasInk === false) return false
             return !checkboxBoxes.some((cb) => intersectionRatio(box, cb) > 0.6 || centerInside(cb, box))
           })
-          .map((image) => image.box),
+          .map((image) => ({ box: image.box, hasInk: image.hasInk })),
       )
       const pageArea = Math.max(1, draft.width * draft.height)
       const imageCoverage = draft.imageRegions.reduce((sum, image) => sum + boxArea(image.box), 0) / pageArea
       const textLength = draft.runs.reduce((sum, run) => sum + Array.from(run.text).length, 0)
       const scannedPage = imageCoverage >= 0.72 && textLength < 40
       const fallback = regions.length === 0 && (draft.runs.length === 0 || scannedPage)
-      const list = fallback
-        ? [{ x0: 8, y0: 8, x1: draft.width - 8, y1: draft.height - 8 }]
+      const list: OcrRegionPlan[] = fallback
+        ? [{ box: { x0: 8, y0: 8, x1: draft.width - 8, y1: draft.height - 8 } }]
         : regions
       totalOcrRegions += list.length
       return list
@@ -488,8 +680,9 @@ export async function extractDocument(
     if (totalOcrRegions > 0) {
       try {
         await prepareOcr()
-      } catch {
-        // OCR 初始化失败时保留文本层内容，后续识别会逐个失败并跳过。
+      } catch (error) {
+        if (isAbortError(error) || shouldStop?.()) throw new DOMException('已取消比对', 'AbortError')
+        throw new Error('OCR 服务启动失败，请重试')
       }
       throwIfStopped(shouldStop)
       onProgress({ phase: 'ocr', done: 0, total: totalOcrRegions, label: `识别 ${meta.name} 图片文字` })
@@ -502,7 +695,18 @@ export async function extractDocument(
       const page = await doc.getPage(draft.page)
       const needsCanvas = ocrPlan[index].length > 0 || draft.checkboxCandidates.length > 0
       let canvas: HTMLCanvasElement | null = null
-      if (needsCanvas) canvas = await renderPageCanvas(page, OCR_SCALE)
+      if (needsCanvas) {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          throwIfStopped(shouldStop)
+          canvas = await renderPageCanvas(page, OCR_SCALE)
+          throwIfStopped(shouldStop)
+          if (!detectRenderIssue(canvas, draft, ocrPlan[index])) break
+          canvas.width = 0
+          canvas.height = 0
+          canvas = null
+          if (attempt === 1) throw new Error('页面图片渲染异常，请重试')
+        }
+      }
       throwIfStopped(shouldStop)
 
       const checkboxModels: CheckboxModel[] = []
@@ -522,44 +726,64 @@ export async function extractDocument(
         const pageCanvas = canvas
         const regions = ocrPlan[index]
         let cursor = 0
-        const processRegion = async (regionBox: Box) => {
+        let ocrFailed = false
+        const processRegion = async (region: OcrRegionPlan, regionIndex: number) => {
           throwIfStopped(shouldStop)
-          const crop = cropRegion(pageCanvas, regionBox, draft.width, draft.height, 4)
-          if (crop) {
-            const ink = regionInkRatio(pageCanvas, regionBox, draft.width, draft.height)
-            if (ink > 0.002) {
+          const ink = regionInkRatio(pageCanvas, region.box, draft.width, draft.height)
+          if (region.hasInk === true && ink <= 0.002) {
+            throw new Error('页面图片渲染异常，请重试')
+          }
+          if (ink > 0.002) {
+            let lines: OcrLine[] | null = null
+            let lastFailure: unknown
+            for (let attempt = 0; attempt < 2 && !lines; attempt += 1) {
+              throwIfStopped(shouldStop)
+              const crop = cropRegion(pageCanvas, region.box, draft.width, draft.height, 4)
+              if (!crop) break
+              cleanCropBorders(crop.data)
               const scaleX = crop.data.width / (crop.region.x1 - crop.region.x0)
               const scaleY = crop.data.height / (crop.region.y1 - crop.region.y0)
               try {
-                const lines = await recognizeImage(crop.data.data, crop.data.width, crop.data.height)
-                for (const line of lines) {
-                  const text = line.text.trim()
-                  if (!text || line.score < 0.25) continue
-                  const box = normalizeBox(
+                const result = await recognizeImage(crop.data.data, crop.data.width, crop.data.height)
+                lines = result.map((line) => ({
+                  ...line,
+                  box: normalizeBox(
                     crop.region.x0 + line.box.x0 / scaleX,
                     crop.region.y0 + line.box.y0 / scaleY,
                     crop.region.x0 + line.box.x1 / scaleX,
                     crop.region.y0 + line.box.y1 / scaleY,
-                  )
-                  if (overlapsAny(box, draft.runs.map((run) => run.box), 0.3)) continue
-                  const duplicate = draft.runs.some(
-                    (run) => run.source === 'ocr' && run.text === text && intersectionRatio(box, run.box) > 0.35,
-                  )
-                  if (duplicate) continue
-                  draft.runs.push({
-                    id: `p${draft.page}-o${draft.runs.length}`,
-                    text,
-                    box,
-                    source: 'ocr',
-                    score: line.score,
-                  })
-                }
-              } catch {
-                // OCR 失败时保留文本层内容，不阻断整页比对。
+                  ),
+                }))
+              } catch (error) {
+                if (isAbortError(error) || shouldStop?.()) throw new DOMException('已取消比对', 'AbortError')
+                lastFailure = error
               }
-              throwIfStopped(shouldStop)
+            }
+            if (!lines && lastFailure !== undefined) {
+              ocrFailed = true
+              throw new Error(`OCR 识别失败（第 ${draft.page} 页），请重试`)
+            }
+            if (lines) {
+              for (const line of lines) {
+                const text = line.text.trim()
+                if (!text || line.score < 0.25) continue
+                if (overlapsAny(line.box, draft.runs.map((run) => run.box), 0.3)) continue
+                const duplicate = draft.runs.some(
+                  (run) => run.source === 'ocr' && run.text === text && intersectionRatio(line.box, run.box) > 0.35,
+                )
+                if (duplicate) continue
+                draft.runs.push({
+                  id: `p${draft.page}-o${draft.runs.length}`,
+                  text,
+                  box: line.box,
+                  source: 'ocr',
+                  score: line.score,
+                  group: `p${draft.page}-r${regionIndex}`,
+                })
+              }
             }
           }
+          throwIfStopped(shouldStop)
           doneOcr += 1
           onProgress({
             phase: 'ocr',
@@ -571,10 +795,12 @@ export async function extractDocument(
         await Promise.all(
           Array.from({ length: Math.min(OCR_CONCURRENCY, Math.max(1, regions.length)) }, async () => {
             while (cursor < regions.length) {
+              if (ocrFailed) return
               throwIfStopped(shouldStop)
-              const regionBox = regions[cursor]
+              const regionIndex = cursor
+              const region = regions[cursor]
               cursor += 1
-              await processRegion(regionBox)
+              await processRegion(region, regionIndex)
             }
           }),
         )
@@ -601,17 +827,4 @@ export async function extractDocument(
   } finally {
     await doc.destroy()
   }
-}
-
-function dedupeBoxesRegions(boxes: Box[]): Box[] {
-  const result: Box[] = []
-  for (const box of boxes) {
-    const duplicate = result.some(
-      (other) =>
-        intersectionRatio(box, other) > 0.75 &&
-        intersectionRatio(other, box) > 0.75,
-    )
-    if (!duplicate) result.push(box)
-  }
-  return result
 }

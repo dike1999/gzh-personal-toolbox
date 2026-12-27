@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs'
 import {
   buildExportPayload,
   folderHint,
+  locationDetail,
   pairKey,
   resolveComboIdentity,
 } from '../src/pages/fileCompare/lib/records.ts'
@@ -185,6 +186,12 @@ test('导出载荷应用复核状态、隐藏固定符号差异并带差异片�
   assert.equal(exported.diffs[1].reviewed, true)
   assert.deepEqual(exported.diffs[1].aSpans, [{ kind: 'replace', text: '旧' }, { kind: 'equal', text: '值' }])
   assert.equal(exported.diffs.some((diff) => diff.type === '空格符号不符'), false)
+})
+
+test('跨页合并的校验码位置在导出时保留页码范围', () => {
+  assert.equal(locationDetail('第 1 页 · 校验码'), '校验码')
+  assert.equal(locationDetail('第 1–4 页 · 校验码'), '校验码（第 1–4 页）')
+  assert.equal(locationDetail('第 1、3 页 · 校验码'), '校验码（第 1、3 页）')
 })
 
 test('Excel 主表每条差异占上下两行，差异文字着色且四列只挂在带日期文件行', async () => {

@@ -1,5 +1,5 @@
-import { shouldUseConservativeOcr } from './device'
-import { setOcrBooting } from './ocrStatus'
+import { shouldUseConservativeOcr } from './device.ts'
+import { OCR_BOOT_SOURCE, setOcrBooting, setOcrFailed, setOcrReady } from './ocrStatus.ts'
 
 export interface OcrLine {
   text: string
@@ -20,34 +20,73 @@ const ASSET_FILES = {
 } as const
 
 const CONSERVATIVE_OCR = shouldUseConservativeOcr()
-const POOL_SIZE = CONSERVATIVE_OCR ? 1 : 2
+export const OCR_POOL_SIZE = CONSERVATIVE_OCR ? 1 : 2
 const IDLE_TIMEOUT = CONSERVATIVE_OCR ? 10 * 60_000 : 120_000
 const OCR_TIMEOUT = 180_000
 const CACHE_LIMIT = 128
+
+interface PendingOperation {
+  reject: (error: Error) => void
+  cancel?: () => void
+}
 
 interface WorkerSlot {
   worker?: Worker
   ready: boolean
   timer?: number
   busy: boolean
+  draining: boolean
+  releaseRequested: boolean
+  drainCleanup?: () => void
   initing?: Promise<void>
+  pending?: PendingOperation
 }
 
-const pool: WorkerSlot[] = Array.from({ length: POOL_SIZE }, () => ({ ready: false, busy: false }))
-const waiters: Array<(slot: WorkerSlot) => void> = []
+interface SlotWaiter {
+  resolve: (slot: WorkerSlot) => void
+  reject: (error: Error) => void
+}
+
+interface WorkerResponse {
+  ready?: boolean
+  error?: boolean
+  lines?: OcrLine[]
+}
+
+const pool: WorkerSlot[] = Array.from({ length: OCR_POOL_SIZE }, () => ({
+  ready: false,
+  busy: false,
+  draining: false,
+  releaseRequested: false,
+}))
+const waiters: SlotWaiter[] = []
 const cache = new Map<string, OcrLine[]>()
 const inflight = new Map<string, Promise<OcrLine[]>>()
+let assetCache: { buffers: [ArrayBuffer, ArrayBuffer]; remaining: number } | undefined
 let initTail: Promise<void> = Promise.resolve()
 let activeInitCount = 0
+let preparePromise: Promise<void> | undefined
+let warmupPromise: Promise<void> | undefined
+let epoch = 0
 
 function beginInit(): void {
   activeInitCount += 1
-  setOcrBooting('ppocr', true)
+  setOcrBooting(OCR_BOOT_SOURCE, true)
 }
 
 function endInit(): void {
   activeInitCount = Math.max(0, activeInitCount - 1)
-  if (activeInitCount === 0) setOcrBooting('ppocr', false)
+  if (activeInitCount === 0) setOcrBooting(OCR_BOOT_SOURCE, false)
+}
+
+function abortError(): Error {
+  const error = new Error('OCR 已取消')
+  error.name = 'AbortError'
+  return error
+}
+
+function assertCurrent(expectedEpoch: number): void {
+  if (expectedEpoch !== epoch) throw abortError()
 }
 
 async function loadAsset(name: keyof typeof ASSET_FILES): Promise<Uint8Array> {
@@ -62,11 +101,42 @@ function loadAssets(): Promise<[Uint8Array, Uint8Array]> {
   return Promise.all([loadAsset('det'), loadAsset('rec')])
 }
 
-function toTransferable(bytes: Uint8Array): ArrayBuffer {
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
     return bytes.buffer as ArrayBuffer
   }
-  return bytes.slice().buffer as ArrayBuffer
+  return new Uint8Array(bytes).buffer
+}
+
+function copyBuffer(buffer: ArrayBuffer): ArrayBuffer {
+  return buffer.slice(0)
+}
+
+function clearAssetCache(): void {
+  assetCache = undefined
+}
+
+async function acquireModelBuffers(expectedEpoch: number): Promise<[ArrayBuffer, ArrayBuffer]> {
+  if (assetCache) {
+    const buffers = assetCache.buffers
+    assetCache.remaining -= 1
+    if (assetCache.remaining > 0) {
+      return [copyBuffer(buffers[0]), copyBuffer(buffers[1])]
+    }
+    assetCache = undefined
+    return buffers
+  }
+  const assets = await loadAssets()
+  assertCurrent(expectedEpoch)
+  const buffers: [ArrayBuffer, ArrayBuffer] = [toArrayBuffer(assets[0]), toArrayBuffer(assets[1])]
+  const pendingSlots = pool.filter((item) => !item.ready || !item.worker).length
+  if (pendingSlots > 1) {
+    assetCache = {
+      buffers: [copyBuffer(buffers[0]), copyBuffer(buffers[1])],
+      remaining: pendingSlots - 1,
+    }
+  }
+  return buffers
 }
 
 function cloneLines(lines: OcrLine[]): OcrLine[] {
@@ -121,15 +191,27 @@ function releaseWorker(slot: WorkerSlot): void {
   slot.worker?.terminate()
   slot.worker = undefined
   slot.ready = false
+  clearAssetCache()
+  if (!isOcrReady()) setOcrReady(false)
 }
 
 function releaseSlot(slot: WorkerSlot): void {
+  if (slot.draining) {
+    slot.releaseRequested = true
+    return
+  }
   slot.busy = false
   const next = waiters.shift()
   if (next) {
+    if (slot.timer) {
+      window.clearTimeout(slot.timer)
+      slot.timer = undefined
+    }
     slot.busy = true
-    next(slot)
+    next.resolve(slot)
+    return
   }
+  if (slot.worker && !slot.timer) scheduleIdle(slot)
 }
 
 function acquireSlot(): Promise<WorkerSlot> {
@@ -138,16 +220,109 @@ function acquireSlot(): Promise<WorkerSlot> {
     slot.busy = true
     return Promise.resolve(slot)
   }
-  return new Promise((resolve) => waiters.push(resolve))
+  return new Promise((resolve, reject) => waiters.push({ resolve, reject }))
 }
 
 function scheduleIdle(slot: WorkerSlot): void {
   if (slot.timer) window.clearTimeout(slot.timer)
-  if (slot.worker) slot.timer = window.setTimeout(() => releaseWorker(slot), IDLE_TIMEOUT)
+  slot.timer = undefined
+  if (slot.worker && !slot.draining) slot.timer = window.setTimeout(() => releaseWorker(slot), IDLE_TIMEOUT)
 }
 
-async function ensureReady(slot: WorkerSlot): Promise<Worker> {
+function finishDrain(slot: WorkerSlot): void {
+  slot.drainCleanup?.()
+  slot.drainCleanup = undefined
+  slot.draining = false
+  if (slot.releaseRequested) {
+    slot.releaseRequested = false
+    releaseSlot(slot)
+  }
+}
+
+function startDrain(slot: WorkerSlot, target: Worker): void {
+  if (slot.draining) return
+  slot.draining = true
+  slot.releaseRequested = false
+  let timer = 0
+  const cleanup = () => {
+    window.clearTimeout(timer)
+    target.onmessage = null
+    target.onerror = null
+    target.onmessageerror = null
+    if (slot.drainCleanup === cleanup) slot.drainCleanup = undefined
+  }
+  slot.drainCleanup = cleanup
+  timer = window.setTimeout(() => {
+    releaseWorker(slot)
+    finishDrain(slot)
+  }, OCR_TIMEOUT)
+  target.onmessage = (event) => {
+    const payload = (event.data ?? {}) as WorkerResponse
+    if (payload.error) releaseWorker(slot)
+    finishDrain(slot)
+  }
+  target.onerror = target.onmessageerror = () => {
+    releaseWorker(slot)
+    finishDrain(slot)
+  }
+}
+
+function awaitWorker<T>(
+  slot: WorkerSlot,
+  target: Worker,
+  message: unknown,
+  transfer: Transferable[],
+  onMessage: (payload: WorkerResponse) => T,
+  errorMessage: string,
+  cancellable = false,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const timer = window.setTimeout(() => finish(new Error(errorMessage)), OCR_TIMEOUT)
+    function finish(error?: Error, value?: T): void {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      if (slot.pending === pending) slot.pending = undefined
+      target.onerror = null
+      target.onmessageerror = null
+      target.onmessage = null
+      if (error) reject(error)
+      else resolve(value as T)
+    }
+    const pending: PendingOperation = { reject: (error) => finish(error) }
+    if (cancellable) {
+      pending.cancel = () => {
+        if (settled) return
+        settled = true
+        window.clearTimeout(timer)
+        if (slot.pending === pending) slot.pending = undefined
+        reject(abortError())
+        startDrain(slot, target)
+      }
+    }
+    slot.pending = pending
+    target.onerror = target.onmessageerror = () => finish(new Error(errorMessage))
+    target.onmessage = (event) => {
+      try {
+        const payload = (event.data ?? {}) as WorkerResponse
+        if (payload.error) throw new Error(errorMessage)
+        finish(undefined, onMessage(payload))
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(errorMessage))
+      }
+    }
+    try {
+      target.postMessage(message, transfer)
+    } catch (error) {
+      finish(error instanceof Error ? error : new Error(errorMessage))
+    }
+  })
+}
+
+async function ensureReady(slot: WorkerSlot, expectedEpoch: number): Promise<Worker> {
   while (!slot.ready || !slot.worker) {
+    assertCurrent(expectedEpoch)
     if (slot.initing) {
       await slot.initing
       continue
@@ -158,30 +333,27 @@ async function ensureReady(slot: WorkerSlot): Promise<Worker> {
       let releaseInit: (() => void) | undefined
       try {
         releaseInit = await waitForInitTurn()
-        const assets = await loadAssets()
-        const transfers = [toTransferable(assets[0]), toTransferable(assets[1])]
-        const views = transfers.map((buffer) => new Uint8Array(buffer))
+        assertCurrent(expectedEpoch)
+        const buffers = await acquireModelBuffers(expectedEpoch)
+        assertCurrent(expectedEpoch)
+        const views = buffers.map((buffer) => new Uint8Array(buffer))
         const target = slot.worker ??= new Worker(new URL('./ocr.worker.ts', import.meta.url), { type: 'module' })
-        await new Promise<void>((resolve, reject) => {
-          const fail = () => reject(new Error('OCR 服务启动失败'))
-          const timer = window.setTimeout(fail, OCR_TIMEOUT)
-          target.onerror = target.onmessageerror = () => {
-            window.clearTimeout(timer)
-            fail()
-          }
-          target.onmessage = (event) => {
-            window.clearTimeout(timer)
-            if (event.data?.ready) {
-              slot.ready = true
-              resolve()
-            } else {
-              fail()
-            }
-          }
-          target.postMessage({ assets: views, initOnly: true }, transfers)
-        })
+        await awaitWorker<void>(
+          slot,
+          target,
+          { assets: views, initOnly: true },
+          buffers,
+          (payload) => {
+            if (!payload.ready) throw new Error('OCR 服务启动失败')
+            slot.ready = true
+          },
+          'OCR 服务启动失败',
+        )
       } catch (error) {
-        releaseWorker(slot)
+        if ((error as Error)?.name !== 'AbortError') {
+          releaseWorker(slot)
+          if (!isOcrReady()) setOcrFailed(true)
+        }
         throw error
       } finally {
         releaseInit?.()
@@ -195,89 +367,181 @@ async function ensureReady(slot: WorkerSlot): Promise<Worker> {
       if (slot.initing === task) slot.initing = undefined
     }
   }
-  return slot.worker
+  assertCurrent(expectedEpoch)
+  return slot.worker as Worker
 }
 
-function isOcrReady(): boolean {
+export function isOcrReady(): boolean {
   return pool.some((slot) => slot.ready && Boolean(slot.worker))
 }
 
-let preparePromise: Promise<void> | undefined
-
 export function prepareOcr(): Promise<void> {
   if (isOcrReady()) return Promise.resolve()
-  preparePromise ??= (async () => {
+  if (preparePromise) return preparePromise
+  const expectedEpoch = epoch
+  const task = (async () => {
+    setOcrFailed(false)
     const slot = await acquireSlot()
     try {
       if (slot.timer) {
         window.clearTimeout(slot.timer)
         slot.timer = undefined
       }
-      await ensureReady(slot)
+      await ensureReady(slot, expectedEpoch)
       scheduleIdle(slot)
     } finally {
       releaseSlot(slot)
     }
-  })().finally(() => {
-    preparePromise = undefined
+  })()
+  const tracked = task.finally(() => {
+    if (preparePromise === tracked) preparePromise = undefined
   })
-  return preparePromise
+  preparePromise = tracked
+  return tracked
 }
 
-async function detect(slot: WorkerSlot, data: Uint8ClampedArray, width: number, height: number): Promise<OcrLine[]> {
+async function detect(
+  slot: WorkerSlot,
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  expectedEpoch: number,
+): Promise<OcrLine[]> {
   if (slot.timer) {
     window.clearTimeout(slot.timer)
     slot.timer = undefined
   }
   try {
-    const target = await ensureReady(slot)
-    return await new Promise<OcrLine[]>((resolve, reject) => {
-      const fail = () => reject(new Error('OCR 识别失败'))
-      const timer = window.setTimeout(fail, OCR_TIMEOUT)
-      target.onerror = target.onmessageerror = () => {
-        window.clearTimeout(timer)
-        fail()
-      }
-      target.onmessage = (event) => {
-        window.clearTimeout(timer)
-        if (event.data.error) fail()
-        else {
-          resolve(event.data.lines)
-        }
-      }
-      target.postMessage({ data, width, height }, [data.buffer])
-    })
+    assertCurrent(expectedEpoch)
+    const target = await ensureReady(slot, expectedEpoch)
+    assertCurrent(expectedEpoch)
+    const lines = await awaitWorker<OcrLine[]>(
+      slot,
+      target,
+      { data, width, height },
+      [data.buffer],
+      (payload) => payload.lines ?? [],
+      'OCR 识别失败',
+      true,
+    )
+    setOcrReady(true)
+    assertCurrent(expectedEpoch)
+    return lines
   } catch (error) {
-    releaseWorker(slot)
+    if ((error as Error)?.name !== 'AbortError') {
+      releaseWorker(slot)
+      if (!isOcrReady()) setOcrFailed(true)
+    }
     throw error
   } finally {
     scheduleIdle(slot)
   }
 }
 
-async function recognizeCrop(data: Uint8ClampedArray, width: number, height: number): Promise<OcrLine[]> {
+async function recognizeCrop(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  expectedEpoch: number,
+): Promise<OcrLine[]> {
   const slot = await acquireSlot()
   try {
-    return await detect(slot, data, width, height)
+    return await detect(slot, data, width, height, expectedEpoch)
   } finally {
     releaseSlot(slot)
   }
 }
 
 export function recognizeImage(data: Uint8ClampedArray, width: number, height: number): Promise<OcrLine[]> {
+  const expectedEpoch = epoch
   const key = hashCrop(data, width, height)
   const cached = cacheGet(key)
   if (cached) return Promise.resolve(cached)
   const existing = inflight.get(key)
   if (existing) return existing.then(cloneLines)
-  const task = recognizeCrop(data, width, height)
+  const task = recognizeCrop(data, width, height, expectedEpoch)
     .then((lines) => {
       cacheSet(key, lines)
       return lines
     })
-    .finally(() => {
-      inflight.delete(key)
-    })
-  inflight.set(key, task)
-  return task.then(cloneLines)
+  const tracked = task.finally(() => {
+    if (inflight.get(key) === tracked) inflight.delete(key)
+  })
+  inflight.set(key, tracked)
+  return tracked.then(cloneLines)
+}
+
+export function warmupOcr(): Promise<void> {
+  if (isOcrReady()) return Promise.resolve()
+  if (warmupPromise) return warmupPromise
+  const expectedEpoch = epoch
+  setOcrFailed(false)
+  const task = (async () => {
+    const slot = await acquireSlot()
+    try {
+      if (slot.timer) {
+        window.clearTimeout(slot.timer)
+        slot.timer = undefined
+      }
+      const width = 96
+      const height = 48
+      const data = new Uint8ClampedArray(width * height * 4).fill(255)
+      for (let y = 14; y < 34; y += 1) {
+        for (let x = 14; x < 72; x += 1) {
+          const index = (y * width + x) * 4
+          data[index] = 0
+          data[index + 1] = 0
+          data[index + 2] = 0
+        }
+      }
+      await detect(slot, data, width, height, expectedEpoch)
+    } finally {
+      releaseSlot(slot)
+    }
+  })()
+  const tracked = task.finally(() => {
+    if (warmupPromise === tracked) warmupPromise = undefined
+  })
+  warmupPromise = tracked
+  return tracked
+}
+
+export function cancelOcr(): void {
+  epoch += 1
+  const error = abortError()
+  preparePromise = undefined
+  warmupPromise = undefined
+  inflight.clear()
+  setOcrFailed(false)
+  while (waiters.length) waiters.shift()?.reject(error)
+  for (const slot of pool) {
+    slot.pending?.cancel?.()
+  }
+}
+
+export function disposeOcr(): void {
+  epoch += 1
+  const error = abortError()
+  preparePromise = undefined
+  warmupPromise = undefined
+  inflight.clear()
+  clearAssetCache()
+  activeInitCount = 0
+  setOcrBooting(OCR_BOOT_SOURCE, false)
+  while (waiters.length) waiters.shift()?.reject(error)
+  for (const slot of pool) {
+    if (slot.timer) window.clearTimeout(slot.timer)
+    slot.timer = undefined
+    slot.drainCleanup?.()
+    slot.drainCleanup = undefined
+    slot.draining = false
+    slot.releaseRequested = false
+    const pending = slot.pending
+    slot.pending = undefined
+    pending?.reject(error)
+    releaseWorker(slot)
+    slot.busy = false
+  }
+  setOcrReady(false)
+  setOcrFailed(false)
 }

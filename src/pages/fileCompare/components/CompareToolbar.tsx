@@ -1,14 +1,33 @@
 import { ArrowLeftRight, CircleDot, ClipboardList, Files, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { useOcrStatus } from '../../../hooks/useOcrStatus'
 import type { FileCompareModel } from '../useFileCompare'
 import CompareFileCard from './CompareFileCard'
 import './CompareToolbar.css'
 
 export default function CompareToolbar({ model }: { model: FileCompareModel }) {
+  const ocr = useOcrStatus()
   const result = model.result
   const hasFiles = Boolean(model.fileA || model.fileB)
   const progress = model.progress
   const determinate = Boolean(progress && progress.total > 1)
   const ratio = progress ? (determinate ? Math.min(1, progress.done / progress.total) : 1) : 0
+  const ocrReadyTime = ocr.readyAt
+    ? new Date(ocr.readyAt).toLocaleTimeString('zh-CN', { hour12: false })
+    : ''
+  const ocrLabel = ocr.phase === 'ready'
+    ? 'OCR 已就绪'
+    : ocr.phase === 'booting'
+      ? 'OCR 启动中…'
+      : ocr.phase === 'error'
+        ? 'OCR 启动失败 · 重试'
+        : 'OCR 待启动 · 预热'
+  const ocrTitle = ocr.phase === 'ready'
+    ? `本地 PP-OCRv5 已就绪${ocrReadyTime ? `（${ocrReadyTime} 完成自检）` : ''}`
+    : ocr.phase === 'booting'
+      ? '正在加载本地识别模型并完成一次自检，完成后会显示“OCR 已就绪”'
+      : ocr.phase === 'error'
+        ? 'OCR 服务启动或自检失败，点击重试'
+        : '点击预热本地 OCR（首次使用需加载模型）'
   const reportedCount = model.reportedDiffs.length
   const chipText = reportedCount
     ? model.ocrCount > 0
@@ -61,6 +80,18 @@ export default function CompareToolbar({ model }: { model: FileCompareModel }) {
           </div>
         </div>
         <div className="cmp-toolbar-actions">
+          <button
+            type="button"
+            className={`cmp-ocr-status is-${ocr.phase}`}
+            onClick={() => {
+              if (ocr.phase !== 'ready') ocr.retry()
+            }}
+            title={ocrTitle}
+            aria-live="polite"
+          >
+            <span className="cmp-ocr-dot" aria-hidden="true" />
+            {ocrLabel}
+          </button>
           {result && (
             <span
               className={`cmp-result-chip${reportedCount || model.suppressedCount ? ' is-diff' : ' is-ok'}`}

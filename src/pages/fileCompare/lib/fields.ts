@@ -187,26 +187,95 @@ function pairColonLabels(runs: TextRun[]): { pairs: LabeledField[]; consumed: Se
   return { pairs, consumed }
 }
 
+const FILENAME_RE = /\.(?:docx?|xlsx?|pdf|pptx?|txt|zip|rar|7z|png|jpe?g)\b/i
+
+function isFilenameLike(text: string): boolean {
+  return FILENAME_RE.test(text)
+}
+
+function spaceCharBetween(left: Box, right: Box): CharBox {
+  const top = Math.min(left.y0, right.y0)
+  const bottom = Math.max(left.y1, right.y1)
+  const x0 = Math.min(left.x1, right.x0)
+  return {
+    ch: ' ',
+    box: { x0, y0: top, x1: x0 + 0.4, y1: bottom },
+  }
+}
+
+function needsSpaceBetween(left: string, right: string, gap: number, lineHeight: number): boolean {
+  if (!left || !right) return false
+  if (/\s$/u.test(left) || /^\s/u.test(right)) return false
+  const last = Array.from(left).pop() ?? ''
+  const first = Array.from(right)[0] ?? ''
+  if (/^[，。；：！？、,.!?;:）)\]】》]/u.test(first)) return false
+  if (last === '（' || last === '(' || last === '[' || last === '【' || last === '《') return false
+  if (/,/.test(last) && /[A-Za-z0-9]/.test(first)) return true
+  if (gap > lineHeight * 0.25) {
+    if (/\p{Script=Han}/u.test(last) && /\p{Script=Han}/u.test(first)) return false
+    return true
+  }
+  return false
+}
+
+function needsSpaceBetweenLines(left: string, right: string): boolean {
+  if (!left || !right) return false
+  if (/\s$/u.test(left) || /^\s/u.test(right)) return false
+  const last = Array.from(left).pop() ?? ''
+  const first = Array.from(right)[0] ?? ''
+  return /\p{Script=Han}/u.test(last) && /^[A-Za-z]/.test(first)
+}
+
+function sameOcrGroup(left: Segment, right: Segment): boolean {
+  const groups = new Set(
+    left.runs.filter((run) => run.source === 'ocr' && run.group).map((run) => run.group),
+  )
+  if (!groups.size) return false
+  return right.runs.some((run) => run.source === 'ocr' && run.group && groups.has(run.group))
+}
+
 function buildSegments(runs: TextRun[]): Segment[] {
   const segments: Segment[] = []
   const sorted = runs.slice().sort((a, b) => boxCenterY(a.box) - boxCenterY(b.box) || a.box.x0 - b.box.x0)
   for (const run of sorted) {
     let target: Segment | null = null
     let bestGap = Number.POSITIVE_INFINITY
+    let duplicate = false
     for (const segment of segments) {
       const last = segment.runs[segment.runs.length - 1]
       const minH = Math.min(boxHeight(last.box), boxHeight(run.box))
       if (overlapY(last.box, run.box) < minH * 0.55) continue
       const gap = run.box.x0 - last.box.x1
-      if (gap < -2 || gap > Math.max(2.5, minH * 0.45)) continue
+      const bothOcr = last.source === 'ocr' && run.source === 'ocr'
+      const sameGroup = Boolean(last.group && run.group && last.group === run.group)
+      const minGap = bothOcr && sameGroup ? -Math.max(3, minH * 0.65) : -2
+      let maxGap = Math.max(2.5, minH * 0.45)
+      if (isFilenameLike(last.text) || isFilenameLike(run.text)) {
+        maxGap = Math.max(maxGap, minH * 1.25)
+      }
+      if (gap < minGap || gap > maxGap) continue
+      if (bothOcr && sameGroup) {
+        const width = Math.min(last.box.x1 - last.box.x0, run.box.x1 - run.box.x0)
+        const overlap = Math.min(last.box.x1, run.box.x1) - Math.max(last.box.x0, run.box.x0)
+        if (width > 0 && overlap / width > 0.7 && (last.text.includes(run.text) || run.text.includes(last.text))) {
+          duplicate = true
+          break
+        }
+      }
       if (gap < bestGap) {
         bestGap = gap
         target = segment
       }
     }
+    if (duplicate) continue
     if (target) {
+      const lastRun = target.runs[target.runs.length - 1]
+      const minH = Math.min(boxHeight(lastRun.box), boxHeight(run.box))
+      const gap = run.box.x0 - lastRun.box.x1
+      const withSpace = needsSpaceBetween(target.text, run.text, gap, minH)
       target.runs.push(run)
-      target.text += run.text
+      target.text += withSpace ? ` ${run.text}` : run.text
+      if (withSpace) target.chars.push(spaceCharBetween(lastRun.box, run.box))
       target.chars.push(...runChars(run))
       target.box = unionBox(target.box, run.box)
       target.hasOcr = target.hasOcr || run.source === 'ocr'
@@ -261,13 +330,14 @@ function buildBlocks(page: PageData, segments: Segment[]): Block[] {
         const last = block.segments[block.segments.length - 1]
         const lastHeight = boxHeight(last.box)
         const gap = segment.box.y0 - last.box.y1
-        if (gap < -3 || gap > Math.max(6, Math.max(lastHeight, segHeight) * 1.55)) continue
+        const lineHeight = Math.min(lastHeight, segHeight)
+        if (gap < -3 || gap > Math.max(5, lineHeight)) continue
         const minWidth = Math.min(last.box.x1 - last.box.x0, segment.box.x1 - segment.box.x0)
         const overlap = overlapX(last.box, segment.box)
         const hangingIndent = last.box.x0 - segment.box.x0
         const aligned =
           overlap >= minWidth * 0.5 ||
-          Math.abs(segment.box.x0 - last.box.x0) <= 10 ||
+          Math.abs(segment.box.x0 - last.box.x0) <= Math.max(6, lineHeight * 0.8) ||
           (hangingIndent > 0 && hangingIndent <= Math.max(24, boxHeight(last.box) * 3) && overlap > 0)
         if (!aligned) continue
         if (segment.box.x0 > last.box.x0 + 12) continue
@@ -279,15 +349,19 @@ function buildBlocks(page: PageData, segments: Segment[]): Block[] {
         }
         if (FIXED_HEADINGS.has(trimText(last.text))) continue
         if (/[：:]\s*$/.test(trimText(last.text))) continue
-        if (isShortLabel(last.text) && isShortLabel(segment.text)) continue
+        const sameGroup = sameOcrGroup(last, segment)
+        if (!sameGroup && isShortLabel(last.text) && isShortLabel(segment.text)) continue
         if (gap < 0 && overlapY(last.box, segment.box) > 0) continue
         target = block
         break
       }
     }
     if (target) {
+      const last = target.segments[target.segments.length - 1]
+      const withSpace = sameOcrGroup(last, segment) && needsSpaceBetweenLines(target.text, segment.text)
       target.segments.push(segment)
-      target.text += segment.text
+      target.text += withSpace ? ` ${segment.text}` : segment.text
+      if (withSpace) target.chars.push(spaceCharBetween(last.box, segment.box))
       target.chars.push(...segment.chars)
       target.box = unionBox(target.box, segment.box)
       target.hasOcr = target.hasOcr || segment.hasOcr
