@@ -727,7 +727,46 @@ export interface CompareExportResponse {
   message?: string
 }
 
+export interface CompareRunFileStamp {
+  path: string
+  name: string
+  size: number
+  pageCount: number
+  folderHint?: string
+}
+
+export interface CompareRunReview {
+  reviewedIds: string[]
+  roleOverrides: Array<[string, boolean]>
+  suppressFixedSymbolDiffs: boolean
+}
+
+export interface CompareRunRecord {
+  id: string
+  at: number
+  files: { a: CompareRunFileStamp; b: CompareRunFileStamp }
+  result: unknown
+  review: CompareRunReview
+}
+
+export interface CompareRunSaveResult {
+  ok: boolean
+  message?: string
+}
+
+export interface CompareRunRestoreResult {
+  ok: boolean
+  message?: string
+  run?: CompareRunRecord
+  bytesA?: Uint8Array
+  bytesB?: Uint8Array
+  missing?: Array<'A' | 'B'>
+}
+
 export interface CompareApi {
   exportExcel: (payload: CompareExportPayload) => Promise<CompareExportResponse>
   showExported: (filePath: string) => Promise<void>
+  saveRun: (run: CompareRunRecord) => Promise<CompareRunSaveResult>
+  restoreRun: (id: string) => Promise<CompareRunRestoreResult>
+  clearRuns: () => Promise<void>
 }

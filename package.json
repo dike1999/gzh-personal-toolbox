@@ -24,11 +24,12 @@
   "type": "module",
   "packageManager": "npm@11.19.1",
   "scripts": {
-    "test": "node --test scripts/test-workspace.mjs scripts/test-rename.mjs scripts/test-print.mjs scripts/test-ciphertext.mjs scripts/test-compare-unit.mjs scripts/test-compare-export.mjs scripts/test-doc-rename.mjs scripts/test-ocr-pool.mjs",
+    "test": "node --test scripts/test-workspace.mjs scripts/test-rename.mjs scripts/test-print.mjs scripts/test-ciphertext.mjs scripts/test-compare-unit.mjs scripts/test-compare-export.mjs scripts/test-compare-runs.mjs scripts/test-doc-rename.mjs scripts/test-ocr-pool.mjs",
     "test:desktop": "node scripts/test-desktop.mjs",
     "test:compare": "node scripts/test-compare.mjs",
     "test:compare-viewer": "node scripts/test-compare-viewer.mjs",
     "test:compare-records": "node scripts/test-compare-records.mjs",
+    "test:compare-restore": "node scripts/test-compare-restore.mjs",
     "test:compare-unit": "node --test scripts/test-compare-unit.mjs",
     "test:doc-rename-ocr": "node scripts/test-doc-rename-ocr.mjs",
     "test:ocr-tools": "node scripts/test-ocr-tools.mjs",

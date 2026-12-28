@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('ciphertextApi', ciphertextApi)
 const compareApi: CompareApi = {
   exportExcel: (payload) => ipcRenderer.invoke('compare:export-excel', payload),
   showExported: (filePath) => ipcRenderer.invoke('compare:show-exported', filePath),
+  saveRun: (run) => ipcRenderer.invoke('compare:save-run', run),
+  restoreRun: (id) => ipcRenderer.invoke('compare:restore-run', id),
+  clearRuns: () => ipcRenderer.invoke('compare:clear-runs'),
 }
 
 contextBridge.exposeInMainWorld('compareApi', compareApi)

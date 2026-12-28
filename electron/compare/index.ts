@@ -1,8 +1,8 @@
-import { BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { handle, validOutputFile } from '../access'
+import { allowedFile, handle, validOutputFile } from '../access'
 import { dialogDefaultPath, rememberDialogDir } from '../dialogDir'
 import type {
   CompareExportCombo,
@@ -14,6 +14,7 @@ import type {
   CompareIdentityFields,
 } from '../../src/shared/types'
 import { buildCompareWorkbook } from './workbook'
+import { clearCompareRunsFile, restoreCompareRunFile, saveCompareRunFile } from './runStore'
 
 const MAX_COMBOS = 300
 const MAX_DIFFS = 30000
@@ -149,7 +150,23 @@ function exportTimestamp(now = new Date()): string {
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`
 }
 
+function compareRunsFile(): string {
+  return path.join(app.getPath('userData'), 'history', 'compare-runs.json')
+}
+
 export function registerCompareIpc(): void {
+  handle('compare:save-run', async (_event, raw: unknown) => saveCompareRunFile(
+    compareRunsFile(),
+    raw,
+    async (filePath) => (await allowedFile(filePath))
+      ? fs.realpath(filePath).catch(() => null)
+      : null,
+  ))
+
+  handle('compare:restore-run', async (_event, id: unknown) => restoreCompareRunFile(compareRunsFile(), id))
+
+  handle('compare:clear-runs', async () => clearCompareRunsFile(compareRunsFile()))
+
   handle(
     'compare:export-excel',
     async (event, raw: unknown): Promise<CompareExportResponse> => {

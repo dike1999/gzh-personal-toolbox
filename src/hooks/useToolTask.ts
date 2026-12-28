@@ -20,6 +20,8 @@ interface TaskState extends Controls {
   done?: number
   total?: number
   detail?: string
+  ref?: string
+  subtitle?: string
   outcome?: TaskOutcome
   phase?: TaskPhase
   cancel?: () => void
@@ -32,6 +34,8 @@ export interface Task extends Controls {
   done?: number
   total?: number
   detail?: string
+  ref?: string
+  subtitle?: string
   phase?: TaskPhase
   cancel?: () => void
   retry?: () => void
@@ -57,7 +61,11 @@ export function loadTasks() {
       if (Array.isArray(records)) {
         const valid = records.filter(row => row && Number.isFinite(row.at) && TOOLS.some(t => t.id === row.tool)
           && Object.prototype.hasOwnProperty.call(taskLabels, row.state) && row.state !== 'running')
-        publish([...snapshot, ...valid.map(({ at, tool, state }) => ({ at, tool, state }))])
+        publish([...snapshot, ...valid.map(({ at, tool, state, ref, subtitle }) => ({
+          at, tool, state,
+          ...(typeof ref === 'string' && /^[A-Za-z0-9_-]{6,80}$/.test(ref) ? { ref } : {}),
+          ...(typeof subtitle === 'string' && subtitle.trim() ? { subtitle: subtitle.trim().slice(0, 200) } : {}),
+        }))])
       }
     } catch {
       notify('无法载入本地任务历史')
@@ -76,7 +84,11 @@ function publish(next: Task[]) {
 }
 async function saveTasks() {
   await loadTasks()
-  const records = snapshot.filter(item => item.state !== 'running').map(({ tool, at, state }) => ({ tool, at, state }))
+  const records = snapshot.filter(item => item.state !== 'running').map(({ tool, at, state, ref, subtitle }) => ({
+    tool, at, state,
+    ...(ref ? { ref } : {}),
+    ...(subtitle ? { subtitle } : {}),
+  }))
   try {
     await window.workspaceApi.setHistory('tasks', JSON.stringify(records))
   } catch {
@@ -89,7 +101,7 @@ export function clearTasks() {
 }
 
 export function useToolTask(tool: ToolId, status: TaskState) {
-  const { running, done, total, detail, outcome, phase } = status
+  const { running, done, total, detail, outcome, phase, ref, subtitle } = status
   const { queueState, togglePause } = status
   const canCancel = !!status.cancel
   const canRetry = !!status.retry
@@ -108,7 +120,7 @@ export function useToolTask(tool: ToolId, status: TaskState) {
     const previous = snapshot.find(row => row.tool === tool && row.state === 'running')
     const state = running ? 'running' : outcome ?? 'success'
     const row: Task = {
-      tool, at: previous?.at ?? Date.now(), state, done, total, detail, phase,
+      tool, at: previous?.at ?? Date.now(), state, done, total, detail, phase, ref, subtitle,
       queueState, togglePause: running ? togglePause : undefined,
       cancel: running && canCancel ? () => latest.current.cancel?.() : undefined,
       retry: !running && canRetry ? () => latest.current.retry?.() : undefined,
@@ -122,5 +134,5 @@ export function useToolTask(tool: ToolId, status: TaskState) {
       void saveTasks()
       notify(TOOLS.find(t => t.id === tool)?.name + ' · ' + taskLabels[state], tool)
     }
-  }, [tool, running, done, total, detail, outcome, phase, canCancel, canRetry, queueState, togglePause])
+  }, [tool, running, done, total, detail, outcome, phase, ref, subtitle, canCancel, canRetry, queueState, togglePause])
 }

@@ -4,6 +4,7 @@ import { useFileDrop } from '../../hooks/useFileQueue'
 import { useToolTask } from '../../hooks/useToolTask'
 import { useBatchSlot } from '../../hooks/useBatchSlot'
 import { shouldUseConservativeOcr } from '../../lib/device'
+import { consumeCompareRestore, subscribeCompareRestore } from '../../lib/compareTaskRestore'
 import { cancelOcr } from '../../lib/ocr'
 import { compareDocuments } from './lib/align'
 import {
@@ -13,6 +14,7 @@ import {
   saveCalibrationRules,
 } from './lib/calibration'
 import { extractDocument } from './lib/extract'
+import type { ExtractProgress } from './lib/extract'
 import {
   applyRoleOverrides,
   countDiffsByPage,
@@ -32,7 +34,7 @@ export type { DiffFilter } from './lib/report'
 export interface SourceDoc {
   path: string
   name: string
-  bytes: Uint8Array
+  bytes: Uint8Array | null
 }
 
 export interface CompareProgress {
@@ -137,6 +139,64 @@ async function loadSource(info: PdfFileInfo): Promise<SourceDoc> {
   return { path: info.path, name: info.name, bytes }
 }
 
+function newRunId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function isRestorableResult(value: unknown): value is CompareResult {
+  if (!value || typeof value !== 'object') return false
+  const result = value as Record<string, unknown>
+  return typeof result.pageCount === 'number'
+    && Array.isArray(result.pageSizesA)
+    && Array.isArray(result.pageSizesB)
+    && Array.isArray(result.pageNumbersA)
+    && Array.isArray(result.pageNumbersB)
+    && Array.isArray(result.diffs)
+    && Array.isArray(result.pageDiffCounts)
+}
+
+async function extractPair(
+  a: SourceDoc,
+  b: SourceDoc,
+  isCurrent: () => boolean,
+  report?: (side: 'A' | 'B', progress: ExtractProgress) => void,
+): Promise<{ a: DocumentData; b: DocumentData }> {
+  const bytesA = a.bytes
+  const bytesB = b.bytes
+  if (!bytesA || !bytesB) throw new Error('文件内容缺失')
+  const extractA = () => extractDocument(
+    bytesA,
+    a,
+    (next) => { if (isCurrent()) report?.('A', next) },
+    () => !isCurrent(),
+  )
+  const extractB = () => extractDocument(
+    bytesB,
+    b,
+    (next) => { if (isCurrent()) report?.('B', next) },
+    () => !isCurrent(),
+  )
+  const settle = async (extract: () => Promise<DocumentData>): Promise<PromiseSettledResult<DocumentData>> =>
+    (await Promise.allSettled([extract()]))[0]
+  const serialExtraction = shouldUseConservativeOcr() || bytesA.byteLength + bytesB.byteLength >= SERIAL_COMPARE_BYTES
+  let resultA: PromiseSettledResult<DocumentData>
+  let resultB: PromiseSettledResult<DocumentData>
+  if (serialExtraction) {
+    resultA = await settle(extractA)
+    if (!isCurrent()) throw new DOMException('已取消比对', 'AbortError')
+    resultB = await settle(extractB)
+  } else {
+    [resultA, resultB] = await Promise.all([settle(extractA), settle(extractB)])
+  }
+  if (!isCurrent()) throw new DOMException('已取消比对', 'AbortError')
+  if (resultA.status === 'rejected') throw resultA.reason
+  if (resultB.status === 'rejected') throw resultB.reason
+  return { a: resultA.value, b: resultB.value }
+}
+
 export function useFileCompare(): FileCompareModel {
   const [fileA, setFileA] = useState<SourceDoc | null>(null)
   const [fileB, setFileB] = useState<SourceDoc | null>(null)
@@ -160,6 +220,7 @@ export function useFileCompare(): FileCompareModel {
   const [page, setPageState] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [focusToken, setFocusToken] = useState(0)
+  const [taskRef, setTaskRef] = useState<{ id: string; label: string } | null>(null)
   const { slot, controls } = useBatchSlot()
   const runIdRef = useRef(0)
   const records = useCompareRecords()
@@ -186,13 +247,13 @@ export function useFileCompare(): FileCompareModel {
       a: makeFileStamp({
         path: a.path,
         name: a.name,
-        size: a.bytes.byteLength,
+        size: a.bytes?.byteLength ?? 0,
         pageCount: nextResult.pageCountA,
       }),
       b: makeFileStamp({
         path: b.path,
         name: b.name,
-        size: b.bytes.byteLength,
+        size: b.bytes?.byteLength ?? 0,
         pageCount: nextResult.pageCountB,
       }),
     },
@@ -205,9 +266,14 @@ export function useFileCompare(): FileCompareModel {
   }), [])
 
   const runCompare = useCallback(async (a: SourceDoc, b: SourceDoc) => {
+    if (!a.bytes || !b.bytes) {
+      setError('历史记录中的源文件已不可用，请重新选择文件后再比对')
+      return
+    }
     const runId = ++runIdRef.current
     const current = () => runIdRef.current === runId
     clearActive()
+    setTaskRef(null)
     setRunning(true)
     setCancelled(false)
     setError('')
@@ -222,39 +288,15 @@ export function useFileCompare(): FileCompareModel {
     setProgress({ phase: 'read', label: '读取并解析两份文件', done: 0, total: 1 })
     try {
       if (!await slot.enter()) return
-      const extractA = () => extractDocument(
-        a.bytes,
+      const { a: docA, b: docB } = await extractPair(
         a,
-        (next) => {
-          if (current()) setProgress({ ...next, label: `A · ${next.label}` })
-        },
-        () => !current(),
-      )
-      const extractB = () => extractDocument(
-        b.bytes,
         b,
-        (next) => {
-          if (current()) setProgress({ ...next, label: `B · ${next.label}` })
+        current,
+        (side, next) => {
+          if (current()) setProgress({ ...next, label: `${side} · ${next.label}` })
         },
-        () => !current(),
       )
-      const settle = async (extract: () => Promise<DocumentData>): Promise<PromiseSettledResult<DocumentData>> =>
-        (await Promise.allSettled([extract()]))[0]
-      const serialExtraction = shouldUseConservativeOcr() || a.bytes.byteLength + b.bytes.byteLength >= SERIAL_COMPARE_BYTES
-      let resultA: PromiseSettledResult<DocumentData>
-      let resultB: PromiseSettledResult<DocumentData>
-      if (serialExtraction) {
-        resultA = await settle(extractA)
-        if (!current()) return
-        resultB = await settle(extractB)
-      } else {
-        [resultA, resultB] = await Promise.all([settle(extractA), settle(extractB)])
-      }
       if (!current()) return
-      if (resultA.status === 'rejected') throw resultA.reason
-      if (resultB.status === 'rejected') throw resultB.reason
-      const docA = resultA.value
-      const docB = resultB.value
       setProgress({ phase: 'compare', label: '对齐字段并生成差异清单', done: 0, total: 1 })
       await new Promise((resolve) => window.setTimeout(resolve, 0))
       if (!current()) return
@@ -270,6 +312,23 @@ export function useFileCompare(): FileCompareModel {
           suppressFixedSymbolDiffs,
         }))
       }
+      const snapshotId = newRunId()
+      try {
+        const saved = await window.compareApi.saveRun({
+          id: snapshotId,
+          at: Date.now(),
+          files: {
+            a: makeFileStamp({ path: a.path, name: a.name, size: a.bytes.byteLength, pageCount: nextResult.pageCountA }),
+            b: makeFileStamp({ path: b.path, name: b.name, size: b.bytes.byteLength, pageCount: nextResult.pageCountB }),
+          },
+          result: nextResult,
+          review: { reviewedIds: [], roleOverrides: [], suppressFixedSymbolDiffs },
+        })
+        if (current() && saved?.ok) setTaskRef({ id: snapshotId, label: `${a.name} ↔ ${b.name}` })
+      } catch {
+        // 历史快照保存失败不影响本次比对结果。
+      }
+      if (!current()) return
       const reportable = suppressFixedSymbolDiffs
         ? filterSuppressedDiffs(nextResult.diffs)
         : nextResult.diffs
@@ -298,6 +357,7 @@ export function useFileCompare(): FileCompareModel {
     runIdRef.current += 1
     slot.finish()
     cancelOcr()
+    setTaskRef(null)
     setRunning(false)
     setProgress(null)
     setCancelled(true)
@@ -401,6 +461,10 @@ export function useFileCompare(): FileCompareModel {
     if (running) return
     setCancelled(false)
     if (fileA && fileB) {
+      if (!fileA.bytes || !fileB.bytes) {
+        setError('历史记录中的源文件已不可用，请重新选择文件后再比对')
+        return
+      }
       setFileA(fileB)
       setFileB(fileA)
       await runCompare(fileB, fileA)
@@ -429,6 +493,10 @@ export function useFileCompare(): FileCompareModel {
 
   const rerun = useCallback(async () => {
     if (running || !fileA || !fileB) return
+    if (!fileA.bytes || !fileB.bytes) {
+      setError('历史记录中的源文件已不可用，请重新选择文件后再比对')
+      return
+    }
     await runCompare(fileA, fileB)
   }, [fileA, fileB, running, runCompare])
 
@@ -466,6 +534,7 @@ export function useFileCompare(): FileCompareModel {
   const reset = useCallback(() => {
     runIdRef.current += 1
     clearActive()
+    setTaskRef(null)
     setFileA(null)
     setFileB(null)
     setResult(null)
@@ -481,6 +550,70 @@ export function useFileCompare(): FileCompareModel {
     setPageState(1)
     setSelectedId(null)
   }, [clearActive])
+
+  const restoreRun = useCallback(async (id: string) => {
+    const wasRunning = running
+    runIdRef.current += 1
+    slot.finish()
+    setRunning(false)
+    setProgress(null)
+    if (wasRunning) setCancelled(true)
+    try {
+      const response = await window.compareApi.restoreRun(id)
+      if (!response?.ok || !response.run || !isRestorableResult(response.run.result)) {
+        setError(response?.message || '历史比对记录不存在或已清理')
+        return
+      }
+      const run = response.run
+      const nextResult = run.result as CompareResult
+      const bytesA = response.bytesA ?? null
+      const bytesB = response.bytesB ?? null
+      const nextA: SourceDoc = { path: run.files.a.path, name: run.files.a.name, bytes: bytesA }
+      const nextB: SourceDoc = { path: run.files.b.path, name: run.files.b.name, bytes: bytesB }
+      const missing = response.missing ?? []
+      const token = ++runIdRef.current
+      const current = () => runIdRef.current === token
+      setFileA(nextA)
+      setFileB(nextB)
+      setResult(nextResult)
+      setCompareToken((value) => value + 1)
+      setCancelled(false)
+      setError(missing.length
+        ? `源文件已移动、删除或变更：${missing.map((side) =>
+            `${side}（${side === 'A' ? run.files.a.name : run.files.b.name}）`).join('、')}。已展示历史比对结果，查看页面需重新选择文件。`
+        : '')
+      clearActive()
+      docsRef.current = null
+      setFilterState('all')
+      setRevealSuppressedState(false)
+      setReviewedIds(new Set(run.review.reviewedIds))
+      setRoleOverrides(new Map(run.review.roleOverrides))
+      setSuppressFixedSymbolState(run.review.suppressFixedSymbolDiffs)
+      const reportable = run.review.suppressFixedSymbolDiffs
+        ? filterSuppressedDiffs(nextResult.diffs)
+        : nextResult.diffs
+      const first = reportable[0]
+      setSelectedId(first?.id ?? null)
+      setPageState(first?.page ?? 1)
+      setFocusToken((value) => value + 1)
+      setTaskRef({ id: run.id, label: `${run.files.a.name} ↔ ${run.files.b.name}` })
+      if (bytesA && bytesB) {
+        void extractPair(nextA, nextB, current)
+          .then((docs) => { if (current()) docsRef.current = docs })
+          .catch(() => undefined)
+      }
+    } catch {
+      setError('无法恢复历史比对记录')
+    }
+  }, [clearActive, running, slot])
+
+  const restoreRef = useRef(restoreRun)
+  restoreRef.current = restoreRun
+  useEffect(() => {
+    const pending = consumeCompareRestore()
+    if (pending) void restoreRef.current(pending)
+    return subscribeCompareRestore((id) => { void restoreRef.current(id) })
+  }, [])
 
   useEffect(() => {
     if (!result) return
@@ -727,6 +860,8 @@ export function useFileCompare(): FileCompareModel {
     detail: progress?.label ?? (cancelled ? '已取消比对' : undefined),
     phase: running ? 'processing' : undefined,
     outcome: cancelled ? 'cancelled' : error ? 'failed' : result ? 'success' : undefined,
+    ref: taskRef?.id,
+    subtitle: taskRef?.label,
   })
 
   return {
