@@ -7,25 +7,27 @@ import { shouldUseConservativeOcr } from '../../lib/device'
 import { consumeCompareRestore, subscribeCompareRestore } from '../../lib/compareTaskRestore'
 import { cancelOcr } from '../../lib/ocr'
 import { compareDocuments } from './lib/align'
+import { applyCheckboxReviews } from './lib/checkboxReview'
 import {
   addCalibrationRule,
   clearCalibrationRules,
   loadCalibrationRules,
   saveCalibrationRules,
 } from './lib/calibration'
-import { extractDocument } from './lib/extract'
-import type { ExtractProgress } from './lib/extract'
+import { extractDocumentPair } from './lib/extract'
+import type { ExtractedPair, ExtractProgress } from './lib/extract'
 import {
   applyRoleOverrides,
   countDiffsByPage,
   filterDiffs,
   filterSuppressedDiffs,
+  isExactDiff,
   isFixedSymbolDiff,
   sortFilledFirst,
   type DiffFilter,
 } from './lib/report'
 import { makeFileStamp } from './lib/records'
-import type { CalibrationRegion, CompareResult, DiffItem, DocumentData } from './types'
+import type { CalibrationRegion, CompareResult, DiffItem } from './types'
 import { useCompareRecords, type CompareRecordsModel } from './useCompareRecords'
 
 export type CompareLayout = 'split' | 'stacked'
@@ -163,38 +165,18 @@ async function extractPair(
   b: SourceDoc,
   isCurrent: () => boolean,
   report?: (side: 'A' | 'B', progress: ExtractProgress) => void,
-): Promise<{ a: DocumentData; b: DocumentData }> {
+): Promise<ExtractedPair> {
   const bytesA = a.bytes
   const bytesB = b.bytes
   if (!bytesA || !bytesB) throw new Error('文件内容缺失')
-  const extractA = () => extractDocument(
-    bytesA,
-    a,
-    (next) => { if (isCurrent()) report?.('A', next) },
-    () => !isCurrent(),
-  )
-  const extractB = () => extractDocument(
-    bytesB,
-    b,
-    (next) => { if (isCurrent()) report?.('B', next) },
-    () => !isCurrent(),
-  )
-  const settle = async (extract: () => Promise<DocumentData>): Promise<PromiseSettledResult<DocumentData>> =>
-    (await Promise.allSettled([extract()]))[0]
   const serialExtraction = shouldUseConservativeOcr() || bytesA.byteLength + bytesB.byteLength >= SERIAL_COMPARE_BYTES
-  let resultA: PromiseSettledResult<DocumentData>
-  let resultB: PromiseSettledResult<DocumentData>
-  if (serialExtraction) {
-    resultA = await settle(extractA)
-    if (!isCurrent()) throw new DOMException('已取消比对', 'AbortError')
-    resultB = await settle(extractB)
-  } else {
-    [resultA, resultB] = await Promise.all([settle(extractA), settle(extractB)])
-  }
-  if (!isCurrent()) throw new DOMException('已取消比对', 'AbortError')
-  if (resultA.status === 'rejected') throw resultA.reason
-  if (resultB.status === 'rejected') throw resultB.reason
-  return { a: resultA.value, b: resultB.value }
+  return extractDocumentPair(
+    { ...a, bytes: bytesA },
+    { ...b, bytes: bytesB },
+    serialExtraction,
+    (side, progress) => { if (isCurrent()) report?.(side, progress) },
+    () => !isCurrent(),
+  )
 }
 
 export function useFileCompare(): FileCompareModel {
@@ -214,7 +196,7 @@ export function useFileCompare(): FileCompareModel {
   const [roleOverrides, setRoleOverrides] = useState<Map<string, boolean>>(() => new Map())
   const [calibrationRules, setCalibrationRules] = useState<CalibrationRegion[]>(loadCalibrationRules)
   const calibrationRulesRef = useRef(calibrationRules)
-  const docsRef = useRef<{ a: DocumentData; b: DocumentData } | null>(null)
+  const docsRef = useRef<ExtractedPair | null>(null)
   const [compareToken, setCompareToken] = useState(0)
   const [zoom, setZoomState] = useState(100)
   const [page, setPageState] = useState(1)
@@ -288,7 +270,7 @@ export function useFileCompare(): FileCompareModel {
     setProgress({ phase: 'read', label: '读取并解析两份文件', done: 0, total: 1 })
     try {
       if (!await slot.enter()) return
-      const { a: docA, b: docB } = await extractPair(
+      const docs = await extractPair(
         a,
         b,
         current,
@@ -300,8 +282,8 @@ export function useFileCompare(): FileCompareModel {
       setProgress({ phase: 'compare', label: '对齐字段并生成差异清单', done: 0, total: 1 })
       await new Promise((resolve) => window.setTimeout(resolve, 0))
       if (!current()) return
-      docsRef.current = { a: docA, b: docB }
-      const nextResult = compareDocuments(docA, docB, calibrationRulesRef.current)
+      docsRef.current = docs
+      const nextResult = applyCheckboxReviews(compareDocuments(docs.a, docs.b, calibrationRulesRef.current), docs.checkboxReviews)
       if (!current()) return
       setResult(nextResult)
       setCompareToken((value) => value + 1)
@@ -675,7 +657,7 @@ export function useFileCompare(): FileCompareModel {
   const rebuildResult = useCallback((nextRules: CalibrationRegion[]) => {
     const docs = docsRef.current
     if (!docs) return
-    const nextResult = compareDocuments(docs.a, docs.b, nextRules)
+    const nextResult = applyCheckboxReviews(compareDocuments(docs.a, docs.b, nextRules), docs.checkboxReviews)
     setResult(nextResult)
     const nextReported = suppressFixedSymbolDiffs && !revealSuppressed
       ? filterSuppressedDiffs(nextResult.diffs)
@@ -842,7 +824,7 @@ export function useFileCompare(): FileCompareModel {
 
   const filledCount = reportedDiffs.filter((diff) => diff.isFilled).length
   const fixedCount = reportedDiffs.length - filledCount
-  const exactCount = reportedDiffs.filter((diff) => !diff.hasOcr).length
+  const exactCount = reportedDiffs.filter(isExactDiff).length
   const ocrCount = reportedDiffs.filter((diff) => diff.hasOcr).length
   const pendingOcrCount = reportedDiffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id)).length
   const lowConfidenceCount = reportedDiffs.filter((diff) => diff.lowConfidence).length

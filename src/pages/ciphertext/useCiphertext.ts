@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CiphertextPageResult, CiphertextPreview } from '../../shared/types'
 import { previewPdf } from './lib/processor'
 import type { CiphertextOptions } from './lib/processor'
+import { mergeFilePreview } from './lib/batch'
 import { useCiphertextJobs } from './useCiphertextJobs'
 import { usePreference } from '../../hooks/usePreference'
 import { useUndoRedo } from '../../hooks/useUndoRedo'
@@ -193,31 +194,13 @@ export function useCiphertext(): CiphertextModel {
     return ranges
   }
 
-  function rectOverridesFor(
-    filePath: string,
-  ): Record<number, Array<{ x0: number; y0: number; x1: number; y1: number }>> {
-    const overrides: Record<
-      number,
-      Array<{ x0: number; y0: number; x1: number; y1: number }>
-    > = {}
-    const templatePage = rectTemplates[filePath]
-    const templateRects = manualRects[`${filePath}:${templatePage}`]
-    const manualMode = manualModes[filePath]
-    if (manualMode === false && analyses[filePath]?.standard) return overrides
-    const total = totalPages[filePath] ?? 0
-    for (let page = 1; page <= total; page += 1) {
+  function manualRectsFor(filePath: string) {
+    const rects: NonNullable<CiphertextOptions['manualRects']> = {}
+    for (let page = 1; page <= (totalPages[filePath] ?? 0); page += 1) {
       const own = manualRects[`${filePath}:${page}`]
-      if (own) {
-        overrides[page] = own
-      } else if (skipPages[`${filePath}:${page}`]) {
-        overrides[page] = []
-      } else if (templatePage && page >= templatePage && templateRects) {
-        overrides[page] = templateRects
-      } else if (manualMode) {
-        overrides[page] = []
-      }
+      if (own?.length) rects[page] = own
     }
-    return overrides
+    return rects
   }
 
   function addPaths(paths: string[]) {
@@ -255,13 +238,17 @@ export function useCiphertext(): CiphertextModel {
   }
 
   function optionsFor(path: string): CiphertextOptions {
+    const templatePage = rectTemplates[path]
+    const templateBoxes = manualRects[`${path}:${templatePage}`]
     return {
       standardColumn, resultNumbers, ocr, ratio, pageRange,
       keepPages: keepPagesFor(path),
       skipPages: skippedPagesFor(path),
       forceStandardPages: forcedStandardPagesFor(path),
       rangeOverrides: rangeOverridesFor(path),
-      rectOverrides: rectOverridesFor(path),
+      manualRects: manualRectsFor(path),
+      rectTemplate: templatePage && templateBoxes?.length ? { page: templatePage, boxes: templateBoxes } : undefined,
+      manualOnly: manualModes[path],
     }
   }
 
@@ -303,23 +290,11 @@ export function useCiphertext(): CiphertextModel {
     const path = file.path
     delete pendingPagesRef.current[path]
     const merge = options.merge === true
-    setPreviews(current => {
-      const existing = current.find(item => item.filePath === path)
-      if (!existing) {
-        return [...current, { filePath: path, pages: result.previews }].slice(-8)
-      }
-      const pages = merge
-        ? [
-            ...existing.pages.filter(page => !result.previews.some(next => next.page === page.page)),
-            ...result.previews,
-          ].sort((a, b) => a.page - b.page)
-        : result.previews
-      return current.map(item => (item.filePath === path ? { ...item, pages } : item))
-    })
+    setPreviews(current => mergeFilePreview(current, { filePath: path, pages: result.previews }, merge))
     setIssues(current => {
       const next = { ...current }
       for (const entry of result.pages) {
-        next[`${path}:${entry.page}`] = entry.modified ? '' : entry.note
+        next[`${path}:${entry.page}`] = entry.modified && !entry.note.startsWith('OCR 失败') ? '' : entry.note
       }
       return next
     })
@@ -350,8 +325,8 @@ export function useCiphertext(): CiphertextModel {
         },
       }
     })
-    if (result.pages.some(page => page.note.includes('OCR 失败'))) {
-      setPreviewError('部分页面 OCR 失败，输出前请先重试或手动遮盖')
+    if (result.pages.some(page => page.note.startsWith('OCR 失败'))) {
+      setPreviewError('部分页面 OCR 失败，请检查预览中的遮盖范围')
     }
   }
 
@@ -493,16 +468,14 @@ export function useCiphertext(): CiphertextModel {
     rect: { x0: number; y0: number; x1: number; y1: number },
   ) {
     const key = `${filePath}:${page}`
-    if (manualModes[filePath] === false) setManualModes(current => ({ ...current, [filePath]: true }))
-    const previous = manualRects[key] ?? []
-    const next = [...previous, rect]
     setManualRects((current) => ({
       ...current,
-      [key]: next,
+      [key]: [...(current[key] ?? []), rect],
     }))
     setSkipPages((current) => ({ ...current, [key]: false }))
     setOverrides(current => ({ ...current, [key]: false }))
-    refreshShownFile(filePath)
+    if (rectTemplates[filePath] === page) refreshShownFile(filePath)
+    else refreshFile(filePath, { pages: [page], merge: true })
   }
 
   function clearRects(filePath: string, page: number) {
@@ -514,7 +487,8 @@ export function useCiphertext(): CiphertextModel {
     const key = `${filePath}:${page}`
     setManualRects((current) => ({ ...current, [key]: [] }))
     setSkipPages((current) => ({ ...current, [key]: true }))
-    refreshFile(filePath, { pages: [page], merge: true })
+    if (rectTemplates[filePath] === page) refreshShownFile(filePath)
+    else refreshFile(filePath, { pages: [page], merge: true })
   }
 
   function toggleSkipPage(filePath: string, page: number) {

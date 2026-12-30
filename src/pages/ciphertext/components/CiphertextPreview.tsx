@@ -32,6 +32,18 @@ interface PreviewProps {
   onViewPage: (filePath: string, page: number) => Promise<void>
 }
 
+interface PreviewDrag {
+  filePath: string
+  page: number
+  start: number
+  startY: number
+  end: number
+  endY: number
+  width: number
+  height: number
+  adjustColumn: boolean
+}
+
 export default function CiphertextPreview({
   items,
   issues,
@@ -56,32 +68,14 @@ export default function CiphertextPreview({
   onToggleForceStandard,
   onViewPage,
 }: PreviewProps) {
-  const [drag, setDrag] = useState<{
-    filePath: string
-    page: number
-    start: number
-    startY: number
-    end: number
-    endY: number
-    width: number
-    height: number
-  } | null>(null)
-  const dragRef = useRef<{
-    filePath: string
-    page: number
-    start: number
-    startY: number
-    end: number
-    endY: number
-    width: number
-    height: number
-  } | null>(null)
+  const [drag, setDrag] = useState<PreviewDrag | null>(null)
+  const dragRef = useRef<PreviewDrag | null>(null)
   if (!items.length) return null
   return (
     <fieldset className="cipher-preview" disabled={running}>
       <div className="cipher-preview-head">
         <span>遮盖预览</span>
-
+        <span className="cipher-preview-hint">拖动补画矩形 · 标准报告按住 Shift 拖动调整列宽</span>
       </div>
       {items.map((item) => (
         <div key={item.filePath} className="cipher-preview-file" data-file-path={item.filePath}>
@@ -124,7 +118,7 @@ export default function CiphertextPreview({
               className="cipher-link"
               onClick={() => onToggleManualMode(item.filePath)}
             >
-              {manualModes[item.filePath] ? '恢复标准按列' : '改用手动画布'}
+              {manualModes[item.filePath] ? '恢复自动遮盖' : '改用仅手动遮盖'}
             </button>
           )}
           <div className="cipher-preview-grid">
@@ -137,7 +131,7 @@ export default function CiphertextPreview({
                     const rect = event.currentTarget.getBoundingClientRect()
                     const x = event.clientX - rect.left
                     const y = event.clientY - rect.top
-                    const next = {
+                    const next: PreviewDrag = {
                       filePath: item.filePath,
                       page: page.page,
                       start: x,
@@ -146,6 +140,7 @@ export default function CiphertextPreview({
                       endY: y,
                       width: rect.width,
                       height: rect.height,
+                      adjustColumn: event.shiftKey && Boolean(analyses[item.filePath]?.standard && !manualModes[item.filePath]),
                     }
                     dragRef.current = next
                     setDrag(next)
@@ -184,27 +179,20 @@ export default function CiphertextPreview({
                     const right = Math.max(current.start, end)
                     const top = Math.min(current.startY, endY)
                     const bottom = Math.max(current.startY, endY)
-                    if (
-                      !(analyses[item.filePath]?.standard && !manualModes[item.filePath]) &&
-                      right - left > 6 &&
-                      bottom - top > 6
-                    ) {
-                      onAddRect(item.filePath, page.page, {
-                        x0: (left / rect.width) * page.width,
-                        y0: (top / rect.height) * page.height,
-                        x1: (right / rect.width) * page.width,
-                        y1: (bottom / rect.height) * page.height,
-                      })
-                    } else if (
-                      analyses[item.filePath]?.standard && !manualModes[item.filePath] &&
-                      right - left > 6
-                    ) {
+                    if (current.adjustColumn && right - left > 6) {
                       onSetManualRange(
                         item.filePath,
                         page.page,
                         (left / rect.width) * page.width,
                         (right / rect.width) * page.width,
                       )
+                    } else if (!current.adjustColumn && right - left > 6 && bottom - top > 6) {
+                      onAddRect(item.filePath, page.page, {
+                        x0: (left / rect.width) * page.width,
+                        y0: (top / rect.height) * page.height,
+                        x1: (right / rect.width) * page.width,
+                        y1: (bottom / rect.height) * page.height,
+                      })
                     }
                     dragRef.current = null
                     setDrag(null)
@@ -217,6 +205,10 @@ export default function CiphertextPreview({
                   <img
                     src={page.dataUrl}
                     alt={`第 ${page.page} 页预览`}
+                    width={page.width}
+                    height={page.height}
+                    loading="lazy"
+                    decoding="async"
                     draggable={false}
                   />
                   {drag &&
@@ -226,9 +218,9 @@ export default function CiphertextPreview({
                         className="cipher-preview-selection"
                         style={{
                           left: `${(Math.min(drag.start, drag.end) / drag.width) * 100}%`,
-                          top: `${(Math.min(drag.startY, drag.endY) / drag.height) * 100}%`,
+                          top: drag.adjustColumn ? 0 : `${(Math.min(drag.startY, drag.endY) / drag.height) * 100}%`,
                           width: `${(Math.abs(drag.end - drag.start) / drag.width) * 100}%`,
-                          height: `${(Math.abs(drag.endY - drag.startY) / drag.height) * 100}%`,
+                          height: drag.adjustColumn ? '100%' : `${(Math.abs(drag.endY - drag.startY) / drag.height) * 100}%`,
                         }}
                       />
                     )}
@@ -251,7 +243,9 @@ export default function CiphertextPreview({
                     技术要求列宽设为模板
                   </label>
                 )}
-                {!(analyses[item.filePath]?.standard && !manualModes[item.filePath]) && (
+                {(!analyses[item.filePath]?.standard || manualModes[item.filePath] ||
+                  Boolean(manualRects[`${item.filePath}:${page.page}`]?.length) ||
+                  rectTemplates[item.filePath] === page.page) && (
                   <>
                     <label className="cipher-preview-template">
                       <input

@@ -33,6 +33,7 @@ const TYPE_FILLS: Record<string, string> = {
   文字不符: 'FFFDECEC',
   空格符号不符: 'FFEEF4FF',
   勾选不符: 'FFF3EEFB',
+  勾选待确认: 'FFF6F2FA',
   无差异: 'FFEAF7EF',
 }
 
@@ -73,9 +74,10 @@ const SUMMARY_HEADERS = [
   '空格符号不符',
   '勾选不符',
   'OCR 待复核',
+  '勾选待确认',
 ]
 
-const SUMMARY_WIDTHS = [10, 18, 20, 30, 24, 10, 30, 24, 10, 10, 8, 8, 10, 14, 12, 12]
+const SUMMARY_WIDTHS = [10, 18, 20, 30, 24, 10, 30, 24, 10, 10, 8, 8, 10, 14, 12, 12, 12]
 
 function solidFill(argb: string) {
   return { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } }
@@ -111,6 +113,7 @@ function countCombo(combo: CompareExportCombo): {
   text: number
   symbol: number
   checkbox: number
+  checkboxPending: number
   ocrPending: number
 } {
   const counts = {
@@ -120,6 +123,7 @@ function countCombo(combo: CompareExportCombo): {
     text: 0,
     symbol: 0,
     checkbox: 0,
+    checkboxPending: 0,
     ocrPending: 0,
   }
   for (const diff of combo.diffs) {
@@ -127,7 +131,10 @@ function countCombo(combo: CompareExportCombo): {
     else if (diff.type === '多填') counts.extra += 1
     else if (diff.type === '文字不符') counts.text += 1
     else if (diff.type === '空格符号不符') counts.symbol += 1
-    else if (diff.type === '勾选不符') counts.checkbox += 1
+    else if (diff.type === '勾选不符') {
+      if (diff.matchUncertain) counts.checkboxPending += 1
+      else counts.checkbox += 1
+    }
     if (diff.hasOcr && !diff.reviewed) counts.ocrPending += 1
   }
   return counts
@@ -186,14 +193,14 @@ function sideRuns(
 
 function recognitionStatus(diff: CompareExportDiff): string {
   const status = !diff.hasOcr
-    ? '精确文本'
+    ? diff.type === '勾选不符' && diff.matchUncertain ? '' : '精确文本'
     : diff.reviewed
       ? 'OCR（已复核）'
       : 'OCR（待复核）'
   const extras: string[] = []
   if (diff.lowConfidence) extras.push('低置信度')
   if (diff.matchUncertain) extras.push('匹配待确认')
-  return extras.length ? `${status} · ${extras.join(' · ')}` : status
+  return [status, ...extras].filter(Boolean).join(' · ')
 }
 
 function styleCell(
@@ -227,7 +234,7 @@ function writeDetailBlock(
   const rowB = startRow + 1
   const isNoDiff = !diff
   const location = diff ? diff.location : '—'
-  const typeLabel = diff ? diff.type : '无差异'
+  const typeLabel = diff ? diff.type === '勾选不符' && diff.matchUncertain ? '勾选待确认' : diff.type : '无差异'
   const reason = diff ? diff.reason : '两份文件内容一致，未发现差异'
   const status = diff ? recognitionStatus(diff) : '—'
   const page = diff ? diff.page : '—'
@@ -382,10 +389,11 @@ function addSummarySheet(workbook: ExcelJS.Workbook, payload: CompareExportPaylo
       counts.symbol,
       counts.checkbox,
       counts.ocrPending,
+      counts.checkboxPending,
     ])
     row.eachCell((cell, colNumber) => {
       const centered = colNumber === 1 || colNumber === 6 || colNumber === 9
-        || (colNumber >= 10 && colNumber <= 16)
+        || (colNumber >= 10 && colNumber <= 17)
       styleCell(cell, {
         align: centered ? 'center' : 'left',
         fill: counts.total === 0 && colNumber === 10 ? 'FFEAF7EF' : undefined,

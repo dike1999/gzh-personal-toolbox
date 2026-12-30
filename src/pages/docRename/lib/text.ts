@@ -853,8 +853,15 @@ async function detectCorrectedTitle(
 export async function runConfigExtraction(
   ctx: DocContext,
   config: DocConfig,
-): Promise<{ newName: string; results: Record<string, string> }> {
+): Promise<{ newName: string; results: Record<string, string>; hasMissingNameFields: boolean }> {
   const results: Record<string, string> = {}
+  const missingFields = new Set<string>()
+  const recordField = (key: string, value: string | null | undefined, fallback: string) => {
+    if (!value?.trim() || value === '未知' || (value === fallback && fallback.startsWith('未知'))) {
+      missingFields.add(key)
+    }
+    results[key] = value || fallback
+  }
   if (config.sourceFields) {
     const baseSources = buildSources(ctx.bundle.normalText, ctx.bundle.deepText, null)
     const partial = extractManyFromSources(baseSources, config.sourceFields, false, ctx.log)
@@ -874,13 +881,13 @@ export async function runConfigExtraction(
       }
     }
     for (const [key, rule] of Object.entries(config.sourceFields)) {
-      results[key] = partial[key] || rule.default
+      recordField(key, partial[key], rule.default)
     }
   }
 
   for (const [field, handler] of Object.entries(config.customFields ?? {})) {
     const value = await handler()
-    results[field] = value || config.defaults[field] || '未知'
+    recordField(field, value, config.defaults[field] || '未知')
   }
 
   for (const [label, key] of config.logFields) {
@@ -889,7 +896,11 @@ export async function runConfigExtraction(
 
   const parts = config.filenameParts.map((item) => (item in results ? results[item] : item))
   const ext = ctx.fileName.toLowerCase().endsWith('.docx') ? '.docx' : '.pdf'
-  return { newName: buildSafeFilename(parts, ext), results }
+  return {
+    newName: buildSafeFilename(parts, ext),
+    results,
+    hasMissingNameFields: config.filenameParts.some(field => missingFields.has(field)),
+  }
 }
 
 export {

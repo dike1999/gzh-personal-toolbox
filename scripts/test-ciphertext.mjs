@@ -9,6 +9,7 @@ import {
   resolvePreviewPages,
   resolveWindow,
   checkCancelled,
+  mergeFilePreview,
 } from '../src/pages/ciphertext/lib/batch.ts'
 import { assembleCiphertextPdf } from '../electron/ciphertext/assemble.ts'
 
@@ -48,6 +49,22 @@ test('preview page selection keeps the default window, focused page, and merged 
   assert.deepEqual(resolvePreviewPages(8, 5, 8, 4), [5, 6, 7, 8])
   assert.deepEqual(resolvePreviewPages(8, 5, 8, 4, 3), [3])
   assert.deepEqual(resolvePreviewPages(8, 5, 8, 4, undefined, [7, 3, 3, 9, 0]), [3, 7])
+})
+
+test('file previews retain all 11 files and only evict after the 20th', () => {
+  const file = (number, pages = [1]) => ({
+    filePath: `report-${number}.pdf`,
+    pages: pages.map(page => ({ page, dataUrl: `image-${page}`, width: 100, height: 100 })),
+  })
+  const files = Array.from({ length: 21 }, (_, i) => file(i + 1))
+  const firstEleven = files.slice(0, 11).reduce((current, item) => mergeFilePreview(current, item), [])
+  assert.deepEqual(firstEleven, files.slice(0, 11))
+  const firstTwenty = files.slice(11, 20).reduce((current, item) => mergeFilePreview(current, item), firstEleven)
+  assert.deepEqual(firstTwenty, files.slice(0, 20))
+  const refreshed = mergeFilePreview(firstTwenty, file(1, [3, 1]), true)
+  assert.deepEqual(refreshed[0].pages.map(page => page.page), [1, 3])
+  assert.deepEqual(refreshed.slice(1), firstTwenty.slice(1))
+  assert.deepEqual(mergeFilePreview(refreshed, files[20]), files.slice(1))
 })
 
 test('atomic publication retains source + previous outputs and rejects invalid updates', async t => {

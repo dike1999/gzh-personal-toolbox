@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import { compareCharText } from '../src/pages/fileCompare/lib/diff.ts'
 import { buildPageFields } from '../src/pages/fileCompare/lib/fields.ts'
 import { compareDocuments } from '../src/pages/fileCompare/lib/align.ts'
+import { sharedOcrPages } from '../src/pages/fileCompare/lib/pageLayout.ts'
+import {
+  CHECKBOX_PAD, applyCheckboxReviews, compareCheckboxPatches,
+} from '../src/pages/fileCompare/lib/checkboxReview.ts'
 import {
   extractDocIdentity,
   extractFilenameDate,
@@ -98,6 +102,69 @@ test('固定内容符号差异识别与过滤', () => {
     filterSuppressedDiffs([fixedSymbol, filledSymbol, fixedText]).map((diff) => diff.id),
     ['filled-symbol', 'fixed-text'],
   )
+})
+
+test('分块失衡且有同位置锚点的少文本页才共用 OCR 区域，左右交换不改变触发', () => {
+  const a = { ...pageData([
+    run('a', '校验码：A100002', [50, 70, 136, 83]),
+    run('b', '申请日期：2026', [55, 100, 147, 116]),
+  ], { page: 3 }), regionCount: 46 }
+  const b = { ...a, regionCount: 10, runs: [
+    run('c', '校验码：B900004', [51, 71, 135, 82]),
+    run('d', '申请日期：2027', [56, 101, 147, 117]),
+  ] }
+  assert.deepEqual([...sharedOcrPages([a], [b])], [3])
+  assert.deepEqual([...sharedOcrPages([b], [a])], [3])
+  assert.equal(sharedOcrPages([a], [{ ...b, regionCount: 24 }]).size, 0)
+  assert.equal(sharedOcrPages([a], [{ ...b, width: 615 }]).size, 0)
+  assert.equal(sharedOcrPages([a], [{ ...b, runs: [run('x', '不可对应的标题', [310, 500, 400, 520])] }]).size, 0)
+  assert.equal(sharedOcrPages([a], [{ ...b, runs: [...b.runs, run('rich', '内容'.repeat(110), [0, 0, 90, 10])] }]).size, 0)
+  assert.equal(sharedOcrPages([a], [b, { ...b, page: 4 }]).size, 0)
+})
+
+function checkboxPatch({ shift = 0, frame = true, tick = null } = {}) {
+  const side = 40
+  const width = side + CHECKBOX_PAD * 2
+  const gray = new Uint8Array(width * width).fill(255)
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const i = (y + CHECKBOX_PAD) * width + x + CHECKBOX_PAD + shift
+    if (frame && (x < 2 || x >= side - 2 || y < 2 || y >= side - 2)) gray[i] = 0
+    if (tick !== null && y >= 16 && y < 23 && x >= 13 && x < 24) gray[i] = tick
+  }
+  return { gray, width, height: width }
+}
+
+test('原图复查接受小位移的相同框，保留真实勾选变化，空白或浅色近似笔画不当作相同', () => {
+  const empty = checkboxPatch()
+  const checked = checkboxPatch({ tick: 0, shift: 3 })
+  assert.deepEqual(compareCheckboxPatches(empty, checkboxPatch({ shift: 2 }), false), { kind: 'same' })
+  assert.deepEqual(compareCheckboxPatches(empty, checked, false), { kind: 'state', checked: true, dx: 3, dy: 0 })
+  assert.deepEqual(compareCheckboxPatches(checked, empty, true), { kind: 'state', checked: false, dx: -3, dy: 0 })
+  assert.equal(compareCheckboxPatches(empty, checkboxPatch({ frame: false }), false), undefined)
+  assert.equal(compareCheckboxPatches(empty, checkboxPatch({ tick: 196 }), false), undefined)
+})
+
+test('单侧勾选框默认待确认；复查只消除同状态项，补出真勾选差异及对侧定位', () => {
+  const a = docData([run('a', '检测选项', [26, 80, 110, 91])])
+  const b = docData([run('b', '检测选项', [26, 80, 110, 91])])
+  const box = { x0: 126, y0: 79, x1: 140, y1: 93 }
+  a.pages[0].checkboxes.push({ id: 'cb-a', source: 'vector', checked: false, box })
+  const base = compareDocuments(a, b)
+  assert.equal(base.diffs.length, 1)
+  const [pending] = base.diffs
+  assert.equal(pending.matchUncertain, true)
+  assert.match(pending.reason, /仅一侧找到勾选框/)
+  assert.deepEqual(filterDiffs('exact', base.diffs, new Set()), [])
+  assert.deepEqual(filterDiffs('uncertain', base.diffs, new Set()), [pending])
+  const same = applyCheckboxReviews(base, new Map([[pending.id, { kind: 'same' }]]))
+  assert.deepEqual(same.diffs, [])
+  assert.deepEqual(same.pageDiffCounts, [0])
+  const otherBox = { ...box, x0: box.x0 + 1, x1: box.x1 + 1 }
+  const changed = applyCheckboxReviews(base, new Map([[pending.id, { kind: 'state', checked: true, box: otherBox }]]))
+  assert.equal(changed.diffs[0].type, '勾选不符')
+  assert.equal(changed.diffs[0].matchUncertain, false)
+  assert.deepEqual(changed.diffs[0].rectB, otherBox)
+  assert.match(changed.diffs[0].bText, /☑/)
 })
 
 test('筛选支持全部、填写、表单固定、精确与待复核', () => {

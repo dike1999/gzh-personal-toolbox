@@ -109,6 +109,7 @@ export default function CompareRecordCard({
           const isBest = combo.bestVersionId === version.id
           const isChosen = chosen?.version.id === version.id
           const breakdown = `漏填 ${stats.missed} · 多填 ${stats.extra} · 文字不符 ${stats.text} · 空格符号不符 ${stats.symbol} · 勾选不符 ${stats.checkbox}`
+            + (stats.checkboxPending ? ` · 勾选待确认 ${stats.checkboxPending}` : '')
           return (
             <div className={`cmp-rec-version${isBest ? ' is-best' : ''}`} key={version.id}>
               <div className="cmp-rec-version-main">

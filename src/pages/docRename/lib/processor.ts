@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { DocRenameDocType, DocRenameFileInfo, DocRenameResult, RenameItemResult } from '../../../shared/types'
-import type { DocConfig, DocContext, DocLine, ReferenceMeta, SourceBundle } from './types'
+import type { DocContext, DocLine, ReferenceMeta, SourceBundle } from './types'
 import { buildDocConfigs } from './configs'
 import { detectDocumentType, detectDocumentTypeFromMultipleSources, runConfigExtraction } from './text'
 import { extractDocxText, loadPdfDocument, ocrPdfPages, readPageData } from './pdf'
@@ -253,7 +253,8 @@ async function processPdfFile(
     const data = await window.docRenameApi.readFile(file.path)
     ensureActive(options)
     if (!data) throw new Error('无法读取文件内容')
-    pdf = await loadPdfDocument(data)
+    const pdfDocument = await loadPdfDocument(data)
+    pdf = pdfDocument
     options.onStage?.('extract')
     ensureActive(options)
 
@@ -262,106 +263,109 @@ async function processPdfFile(
     const getPageData = async (pageNumber: number): Promise<PageData> => {
       const cached = pageCache.get(pageNumber)
       if (cached) return cached
-      const page = await readPageData(pdf as PDFDocumentProxy, pageNumber)
+      const page = await readPageData(pdfDocument, pageNumber)
       pageCache.set(pageNumber, page)
       return page
     }
     const getOcrPages = async (maxPages = 2): Promise<OcrPage[]> => {
-      if (!useOcr || !pdf) return []
-      const cached = ocrCache.get(maxPages)
+      if (!useOcr) return []
+      const pageCount = Math.min(pdfDocument.numPages, maxPages)
+      const cached = ocrCache.get(pageCount)
       if (cached) return cached
       try {
-        const pages = await ocrPdfPages(pdf, maxPages, log, options.shouldStop)
-        ocrCache.set(maxPages, pages)
+        const pages = await ocrPdfPages(pdfDocument, pageCount, log, options.shouldStop)
+        ocrCache.set(pageCount, pages)
         return pages
       } catch (error) {
         if (options.shouldStop?.() || error instanceof ProcessingCanceled) {
           throw new ProcessingCanceled()
         }
         log(`[WARN] OCR 不可用，使用普通文本模式: ${(error as Error).message}`)
-        ocrCache.set(maxPages, [])
+        ocrCache.set(pageCount, [])
         return []
       }
     }
 
     const firstPage = await getPageData(1)
-    ensureActive(options)
-    let firstOcrText: string | null = null
-    if (useOcr) {
-      const pages = await getOcrPages(1)
-      firstOcrText = pages[0]?.text ?? null
-    }
-    const docType = detectDocumentTypeFromMultipleSources(
-      firstPage.text,
-      firstPage.text,
-      firstOcrText,
-      log,
-    )
-    detectedType = docType
-    options.onStage?.('detect')
-    ensureActive(options)
-    log(`识别类型: ${docType}`)
-    if (docType === '未知' || docType === '冲突') {
-      const reason = docType === '冲突' ? '文档类型冲突，跳过处理' : '未知文档类型，跳过处理'
-      log(reason)
-      return emptyResult(file, {
-        docType,
-        failureReason: reason,
-        errorCategory: ERROR_CATEGORY.FIELD_EXTRACT,
-      })
-    }
-
-    const pageLimit = Math.min(pdf.numPages, PAGE_LIMITS[docType] ?? 2)
-    const bundle: SourceBundle = {
-      normalText: null,
-      deepText: null,
-      ocrText: null,
-      useNormal: true,
-      useDeep: true,
-      useOcr,
-    }
-    const normalParts: string[] = []
-    for (let pageNumber = 1; pageNumber <= pageLimit; pageNumber += 1) {
+    let referenceMetas: ReferenceMeta[] | undefined
+    const extractNaming = async (withOcr: boolean) => {
       ensureActive(options)
-      const page = await getPageData(pageNumber)
-      if (page.text) normalParts.push(page.text)
-    }
-    bundle.normalText = normalParts.join('\n').trim() || null
-    bundle.deepText = bundle.normalText
-    if (useOcr) {
-      const pages = await getOcrPages(pageLimit)
-      bundle.ocrText = pages.map((page) => page.text).filter(Boolean).join('\n').trim() || null
+      const firstOcrText = withOcr ? (await getOcrPages(1))[0]?.text ?? null : null
+      ensureActive(options)
+      const docType = detectDocumentTypeFromMultipleSources(firstPage.text, firstPage.text, firstOcrText, log)
+      detectedType = docType
+      options.onStage?.('detect')
+      log(`识别类型: ${docType}`)
+      if (docType === '未知' || docType === '冲突') {
+        const reason = docType === '冲突' ? '文档类型冲突，跳过处理' : '未知文档类型，跳过处理'
+        return { ok: false, docType, reason, needsOcr: true } as const
+      }
+
+      const pageLimit = Math.min(pdfDocument.numPages, PAGE_LIMITS[docType] ?? 2)
+      const normalParts: string[] = []
+      for (let pageNumber = 1; pageNumber <= pageLimit; pageNumber += 1) {
+        ensureActive(options)
+        const page = await getPageData(pageNumber)
+        if (page.text) normalParts.push(page.text)
+      }
+      const normalText = normalParts.join('\n').trim() || null
+      const bundle: SourceBundle = {
+        normalText,
+        deepText: normalText,
+        ocrText: null,
+        useNormal: true,
+        useDeep: true,
+        useOcr: false,
+      }
+      const ctx: DocContext = {
+        filePath: file.path,
+        fileName: file.name,
+        docType,
+        pdf: pdfDocument,
+        bundle,
+        getPageData,
+        getOcrPages,
+        getReference: () => {
+          referenceMetas ??= findReferenceMetas(file.path, options.initialFiles, options.renamedNames)
+          return referenceMetas[0] ?? null
+        },
+        log,
+      }
+      const config = buildDocConfigs(ctx)[docType]
+      if (!config) {
+        return { ok: false, docType, reason: '未支持的文档类型，跳过处理', needsOcr: false } as const
+      }
+      bundle.useNormal = config.useNormal
+      bundle.useDeep = config.useDeep
+      bundle.useOcr = withOcr && config.useOcr
+      if (bundle.useOcr) {
+        const pages = await getOcrPages(pageLimit)
+        bundle.ocrText = pages.map((page) => page.text).filter(Boolean).join('\n').trim() || null
+      }
+
+      ensureActive(options)
+      options.onStage?.('fields')
+      const extracted = await runConfigExtraction(ctx, config)
+      return { ok: true, docType, ...extracted, needsOcr: config.useOcr && extracted.hasMissingNameFields } as const
     }
 
-    const referenceMetas = findReferenceMetas(file.path, options.initialFiles, options.renamedNames)
-    const ctx: DocContext = {
-      filePath: file.path,
-      fileName: file.name,
-      docType,
-      pdf,
-      bundle,
-      getPageData,
-      getOcrPages,
-      getReference: () => referenceMetas[0] ?? null,
-      log,
+    let naming = await extractNaming(false)
+    if (useOcr && naming.needsOcr) {
+      log('文本层不足以完成命名，尝试 OCR 补识别')
+      naming = await extractNaming(true)
     }
-
-    const config = buildDocConfigs(ctx)[docType]
-    if (!config) {
+    const { docType } = naming
+    if (!naming.ok) {
+      log(naming.reason)
       return emptyResult(file, {
         docType,
-        failureReason: '未支持的文档类型，跳过处理',
+        failureReason: naming.reason,
         errorCategory: ERROR_CATEGORY.FIELD_EXTRACT,
       })
     }
-    bundle.useNormal = config.useNormal
-    bundle.useDeep = config.useDeep
-    bundle.useOcr = config.useOcr && useOcr
 
-    options.onStage?.('fields')
-    const extracted = await runConfigExtraction(ctx, config as DocConfig)
-    let newName = extracted.newName
-    const results = extracted.results
+    let { newName } = naming
+    const { results } = naming
     let qrCheckResult = '未检查'
     let qrCheckReason = ''
     if (checkQr && (docType === '注册证' || docType === '变更批件')) {

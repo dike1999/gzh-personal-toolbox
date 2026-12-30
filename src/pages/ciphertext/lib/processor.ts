@@ -44,7 +44,9 @@ export interface CiphertextOptions {
   forceStandardPages?: number[]
   standardTemplate?: { x0: number; x1: number }
   rangeOverrides?: Record<number, { x0: number; x1: number }>
-  rectOverrides?: Record<number, Box[]>
+  manualRects?: Record<number, Box[]>
+  rectTemplate?: { page: number; boxes: Box[] }
+  manualOnly?: boolean
 }
 
 export interface ProcessResult {
@@ -482,52 +484,55 @@ function ratioBoxes(
   return [{ x0, y0: top, x1: x0 + bandWidth, y1: bottom }]
 }
 
-async function processPage(
-  page: PDFPageProxy,
-  options: CiphertextOptions,
-  collectOnly = false,
-): Promise<{
+interface PagePlan {
   result: CiphertextPageResult
   boxes: Box[]
-  update?: CiphertextAssemblePage
   mode?: 'column' | 'ratio'
-}> {
-  if (options.keepPages?.includes(page.pageNumber)) {
-    return {
-      result: emptyResult(page.pageNumber, '手动保留原页'),
-      boxes: [],
-    }
+}
+
+async function planPage(
+  page: PDFPageProxy,
+  options: CiphertextOptions,
+  inAutoRange: boolean,
+  preview = false,
+): Promise<PagePlan> {
+  const number = page.pageNumber
+  const ownRects = options.manualRects?.[number]
+  if (!inAutoRange && !ownRects?.length) {
+    return { result: emptyResult(number, '页码范围外，保留原页'), boxes: [] }
   }
-  if (options.skipPages?.includes(page.pageNumber)) {
-    return {
-      result: emptyResult(page.pageNumber, '本页不遮盖'),
-      boxes: [],
-    }
+  if (options.keepPages?.includes(number)) {
+    return { result: emptyResult(number, '手动保留原页'), boxes: [] }
   }
-  if (options.rectOverrides && page.pageNumber in options.rectOverrides) {
-    const rects = options.rectOverrides[page.pageNumber]
-    if (!rects.length) {
-      return {
-        result: emptyResult(page.pageNumber, '手动取消本页遮盖'),
-        boxes: [],
-      }
-    }
-    const update = collectOnly ? undefined : await maskedPage(page, rects)
-    return {
-      result: {
-        page: page.pageNumber,
-        kind: 'text',
-        homepage: false,
-        standardColumn: false,
-        resultNumbers: 0,
-        modified: true,
-        note: '按手动矩形遮盖',
-      },
-      boxes: rects,
-      update,
-      mode: 'ratio',
-    }
+  if (options.skipPages?.includes(number)) {
+    return { result: emptyResult(number, '本页不遮盖'), boxes: [] }
   }
+
+  // 只有本页亲手画出的矩形能越过自动处理范围，模板不会扩大范围。
+  const template = options.rectTemplate
+  const rects = ownRects ?? (inAutoRange && template && number >= template.page ? template.boxes : [])
+  const automatic: PagePlan = inAutoRange && !options.manualOnly
+    ? await planAutomaticPage(page, options, preview || Boolean(ownRects?.length))
+    : { result: emptyResult(number, '手动取消本页遮盖'), boxes: [] }
+  if (!rects.length) return automatic
+
+  const { result } = automatic
+  let note = result.modified ? `${result.note}，已追加手动矩形` : '按手动矩形遮盖'
+  if (result.note.startsWith('OCR 失败')) {
+    note = ownRects?.length ? 'OCR 失败，仅按手动矩形遮盖，请复核' : result.note
+  }
+  return {
+    ...automatic,
+    result: { ...result, kind: result.kind === 'skipped' ? 'text' : result.kind, modified: true, note },
+    boxes: [...automatic.boxes, ...rects],
+  }
+}
+
+async function planAutomaticPage(
+  page: PDFPageProxy,
+  options: CiphertextOptions,
+  allowOcrFailure: boolean,
+): Promise<PagePlan> {
   const content = await page.getTextContent()
   const items = content.items.filter((item) => 'str' in item) as TextItem[]
   const fullText = items.map((item) => item.str).join('')
@@ -556,7 +561,7 @@ async function processPage(
       pageText = lines.map((line) => line.text).join('')
       if (!cleanText(pageText)) throw new Error('未识别到文字')
     } catch {
-      if (!collectOnly) throw new Error(`第 ${page.pageNumber} 页 OCR 失败，已停止写出，请重试或手动遮盖`)
+      if (!allowOcrFailure) throw new Error(`第 ${page.pageNumber} 页 OCR 失败，已停止写出，请重试或手动遮盖`)
       return {
         result: emptyResult(
           page.pageNumber,
@@ -604,9 +609,6 @@ async function processPage(
         boxes: [],
       }
     }
-    const update = collectOnly
-      ? undefined
-      : await maskedPage(page, plan)
     return {
       result: {
         page: page.pageNumber,
@@ -618,7 +620,6 @@ async function processPage(
         note: `按 ${Math.round(options.ratio * 100)}% 比例遮盖`,
       },
       boxes: plan,
-      update,
       mode: 'ratio',
     }
   }
@@ -753,7 +754,6 @@ async function processPage(
     }
   }
 
-  const update = collectOnly ? undefined : await maskedPage(page, boxes)
   return {
     result: {
       page: page.pageNumber,
@@ -765,7 +765,6 @@ async function processPage(
       note: isScanned ? '扫描页已 OCR 遮盖' : '文字页已遮盖',
     },
     boxes,
-    update,
     mode: 'column',
   }
 }
@@ -803,10 +802,13 @@ export async function processPdf(
     const { start, end } = await pageWindow(pdf, options, shouldStop)
     const pages = await processPages(pdf.numPages, async number => {
       onProgress?.(number, pdf.numPages)
-      if (number < start || number > end) return emptyResult(number, '页码范围外，保留原页')
+      const inAutoRange = number >= start && number <= end
+      if (!inAutoRange && !options.manualRects?.[number]?.length) {
+        return emptyResult(number, '页码范围外，保留原页')
+      }
       const page = await pdf.getPage(number)
-      const processed = await processPage(page, options)
-      if (processed.update) updates.push(processed.update)
+      const processed = await planPage(page, options, inAutoRange)
+      if (processed.boxes.length) updates.push(await maskedPage(page, processed.boxes))
       page.cleanup()
       return processed.result
     }, shouldStop)
@@ -838,7 +840,7 @@ export async function previewPdf(
     const plans: Array<{ page: number; boxes: Box[] }> = []
     let anyScanned = false
     const { start, end, stampPage } = await pageWindow(pdf, options, shouldStop)
-    // 查看单页不会改变实际处理范围。范围之外的预览必须明确标出保留原页。
+    // 翻页不改变自动处理范围，预览和输出共用遮盖计划。
     const targetPages = resolvePreviewPages(
       pdf.numPages,
       start,
@@ -854,9 +856,7 @@ export async function previewPdf(
       const rawText = content.items.map((item) => ('str' in item ? item.str : '')).join('')
       const pageScanned = cleanText(rawText).length < 20 || isGarbledText(rawText)
       if (pageScanned) anyScanned = true
-      const processed = pageNumber < start || pageNumber > end
-        ? { result: emptyResult(pageNumber, '页码范围外，保留原页'), boxes: [], mode: undefined }
-        : await processPage(page, options, true)
+      const processed = await planPage(page, options, pageNumber >= start && pageNumber <= end, true)
       checkCancelled(shouldStop)
       const { boxes } = processed
       pages.push({ ...processed.result, standardColumn: processed.mode === 'column' })
@@ -879,7 +879,7 @@ export async function previewPdf(
         context.fillRect(x, y, width, height)
         context.strokeRect(x, y, width, height)
       }
-      if (boxes.length) plans.push({ page: pageNumber, boxes })
+      if (processed.mode === 'column' && boxes.length) plans.push({ page: pageNumber, boxes })
       previews.push({
         page: pageNumber,
         dataUrl: canvas.toDataURL('image/jpeg', 0.82),

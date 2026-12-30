@@ -4,6 +4,12 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { shouldUseConservativeOcr } from '../../../lib/device'
 import { prepareOcr, recognizeImage } from '../../../lib/ocr'
 import type { OcrLine } from '../../../lib/ocr'
+import { compareDocuments } from './align.ts'
+import {
+  CHECKBOX_PAD, CHECKBOX_REVIEW_SCALE, compareCheckboxPatches, singleSidedCheckbox,
+  type CheckboxPatch, type CheckboxReview,
+} from './checkboxReview.ts'
+import { sharedOcrPages, similarPageSize } from './pageLayout.ts'
 import type {
   Box,
   CheckboxModel,
@@ -54,7 +60,7 @@ const PAINT_STOP_OPS = new Set([
 ])
 
 export interface ExtractProgress {
-  phase: 'read' | 'ocr'
+  phase: 'read' | 'ocr' | 'compare'
   done: number
   total: number
   label: string
@@ -593,12 +599,25 @@ function dedupeOcrRegions(regions: OcrRegionPlan[]): OcrRegionPlan[] {
   return result
 }
 
-export async function extractDocument(
+interface PreparedDocument {
+  doc: PDFDocumentProxy
+  meta: { name: string; path: string }
+  drafts: PageDraft[]
+  ocrPlan: OcrRegionPlan[][]
+}
+
+export interface ExtractedPair {
+  a: DocumentData
+  b: DocumentData
+  checkboxReviews: ReadonlyMap<string, CheckboxReview>
+}
+
+async function prepareDocument(
   bytes: Uint8Array,
   meta: { name: string; path: string },
   onProgress: (progress: ExtractProgress) => void,
   shouldStop?: () => boolean,
-): Promise<DocumentData> {
+): Promise<PreparedDocument> {
   const loadingTask = pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false })
   let doc: PDFDocumentProxy
   try {
@@ -608,7 +627,6 @@ export async function extractDocument(
     throw error
   }
   const drafts: PageDraft[] = []
-  const checkboxesByPage: CheckboxModel[][] = []
   try {
     for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
       throwIfStopped(shouldStop)
@@ -649,7 +667,6 @@ export async function extractDocument(
     }
     throwIfStopped(shouldStop)
 
-    let totalOcrRegions = 0
     const ocrPlan = drafts.map((draft) => {
       const checkboxBoxes = draft.checkboxCandidates.map((item) => item.box)
       const regions = dedupeOcrRegions(
@@ -670,12 +687,27 @@ export async function extractDocument(
       const textLength = draft.runs.reduce((sum, run) => sum + Array.from(run.text).length, 0)
       const scannedPage = imageCoverage >= 0.72 && textLength < 40
       const fallback = regions.length === 0 && (draft.runs.length === 0 || scannedPage)
-      const list: OcrRegionPlan[] = fallback
+      return fallback
         ? [{ box: { x0: 8, y0: 8, x1: draft.width - 8, y1: draft.height - 8 } }]
         : regions
-      totalOcrRegions += list.length
-      return list
     })
+    return { doc, meta, drafts, ocrPlan }
+  } catch (error) {
+    await doc.destroy().catch(() => undefined)
+    throw error
+  }
+}
+
+async function extractPreparedDocument(
+  { doc, meta, drafts, ocrPlan }: PreparedDocument,
+  sharedPages: ReadonlySet<number>,
+  onProgress: (progress: ExtractProgress) => void,
+  shouldStop?: () => boolean,
+): Promise<DocumentData> {
+  const checkboxesByPage: CheckboxModel[][] = []
+  let activeCanvas: HTMLCanvasElement | null = null
+  let totalOcrRegions = ocrPlan.reduce((sum, regions, index) => sum + (sharedPages.has(drafts[index].page) ? 1 : regions.length), 0)
+  try {
 
     if (totalOcrRegions > 0) {
       try {
@@ -698,7 +730,7 @@ export async function extractDocument(
       if (needsCanvas) {
         for (let attempt = 0; attempt < 2; attempt += 1) {
           throwIfStopped(shouldStop)
-          canvas = await renderPageCanvas(page, OCR_SCALE)
+          canvas = activeCanvas = await renderPageCanvas(page, OCR_SCALE)
           throwIfStopped(shouldStop)
           if (!detectRenderIssue(canvas, draft, ocrPlan[index])) break
           canvas.width = 0
@@ -724,7 +756,7 @@ export async function extractDocument(
 
       if (canvas) {
         const pageCanvas = canvas
-        const regions = ocrPlan[index]
+        let regions = ocrPlan[index]
         let cursor = 0
         let ocrFailed = false
         const processRegion = async (region: OcrRegionPlan, regionIndex: number) => {
@@ -792,7 +824,24 @@ export async function extractDocument(
             label: `识别 ${meta.name} 第 ${draft.page} 页图片文字`,
           })
         }
-        await Promise.all(
+        if (sharedPages.has(draft.page)) {
+          const runCount = draft.runs.length
+          const before = doneOcr
+          try {
+            await processRegion({ box: { x0: 0, y0: 0, x1: draft.width, y1: draft.height } }, 0)
+          } catch (error) {
+            if (isAbortError(error) || shouldStop?.()) throw error
+          }
+          if (draft.runs.length > runCount) {
+            regions = []
+          } else {
+            // Preserve the original per-page OCR path if the common crop yielded no usable text.
+            doneOcr = before + 1
+            totalOcrRegions += regions.length
+            ocrFailed = false
+          }
+        }
+        const settled = await Promise.allSettled(
           Array.from({ length: Math.min(OCR_CONCURRENCY, Math.max(1, regions.length)) }, async () => {
             while (cursor < regions.length) {
               if (ocrFailed) return
@@ -800,10 +849,17 @@ export async function extractDocument(
               const regionIndex = cursor
               const region = regions[cursor]
               cursor += 1
-              await processRegion(region, regionIndex)
+              try {
+                await processRegion(region, regionIndex)
+              } catch (error) {
+                ocrFailed = true
+                throw error
+              }
             }
           }),
         )
+        const failure = settled.find(item => item.status === 'rejected')
+        if (failure) throw failure.reason
       }
       draft.runs.sort((a, b) => a.box.y0 - b.box.y0 || a.box.x0 - b.box.x0)
       checkboxesByPage[index] = checkboxModels
@@ -811,6 +867,7 @@ export async function extractDocument(
       if (canvas) {
         canvas.width = 0
         canvas.height = 0
+        activeCanvas = null
       }
     }
 
@@ -825,6 +882,151 @@ export async function extractDocument(
     }))
     return { name: meta.name, path: meta.path, pages }
   } finally {
-    await doc.destroy()
+    if (activeCanvas) activeCanvas.width = activeCanvas.height = 0
+  }
+}
+
+function projectBox(box: Box, from: PageSize, to: PageSize): Box {
+  const x = to.width / from.width
+  const y = to.height / from.height
+  return { x0: box.x0 * x, x1: box.x1 * x, y0: box.y0 * y, y1: box.y1 * y }
+}
+
+type PageSize = { width: number; height: number }
+
+function readCheckboxPatch(canvas: HTMLCanvasElement, page: PageSize, box: Box, width: number, height: number): CheckboxPatch | undefined {
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) return
+  const sx = canvas.width / page.width
+  const sy = canvas.height / page.height
+  const nativePadX = Math.max(1, Math.round(CHECKBOX_PAD * sx / CHECKBOX_REVIEW_SCALE))
+  const nativePadY = Math.max(1, Math.round(CHECKBOX_PAD * sy / CHECKBOX_REVIEW_SCALE))
+  const x = Math.round(box.x0 * sx) - nativePadX
+  const y = Math.round(box.y0 * sy) - nativePadY
+  const w = Math.round(box.x1 * sx) - Math.round(box.x0 * sx) + 2 * nativePadX
+  const h = Math.round(box.y1 * sy) - Math.round(box.y0 * sy) + 2 * nativePadY
+  if (x < 0 || y < 0 || w < 4 || h < 4 || x + w > canvas.width || y + h > canvas.height) return
+  const rgba = context.getImageData(x, y, w, h).data
+  const gray = new Uint8Array(width * height)
+  for (let row = 0; row < height; row++) for (let col = 0; col < width; col++) {
+    const i = (Math.floor(row * h / height) * w + Math.floor(col * w / width)) * 4
+    gray[row * width + col] = Math.floor((rgba[i] + rgba[i + 1] + rgba[i + 2]) / 3)
+  }
+  return { gray, width, height }
+}
+
+async function reviewCheckboxes(
+  left: PDFDocumentProxy, right: PDFDocumentProxy, a: DocumentData, b: DocumentData,
+  report: (p: ExtractProgress) => void, shouldStop?: () => boolean,
+): Promise<ReadonlyMap<string, CheckboxReview>> {
+  const reviews = new Map<string, CheckboxReview>()
+  if (!a.pages.some(p => p.checkboxes.length) && !b.pages.some(p => p.checkboxes.length)) return reviews
+  const result = compareDocuments(a, b)
+  const byPage = new Map<number, Array<{ id: string; side: 'A' | 'B'; box: Box; checked: boolean }>>()
+  for (const diff of result.diffs) {
+    const source = singleSidedCheckbox(diff)
+    if (!source) continue
+    const page = byPage.get(diff.page) ?? []
+    // Bound optional verification of noisy shapes; unexamined entries are still reported for review.
+    if (page.length < 40) page.push({ id: diff.id, ...source })
+    byPage.set(diff.page, page)
+  }
+
+  let done = 0
+  for (const [page, targets] of byPage) {
+    throwIfStopped(shouldStop)
+    const pageA = result.pageNumbersA[page - 1]
+    const pageB = result.pageNumbersB[page - 1]
+    const sizeA = result.pageSizesA[page - 1]
+    const sizeB = result.pageSizesB[page - 1]
+    report({ phase: 'compare', label: `复查第 ${page} 页勾选框`, done: ++done, total: byPage.size })
+    if (!pageA || !pageB || !similarPageSize(sizeA, sizeB)) continue
+    const readSide = async (doc: PDFDocumentProxy, number: number, side: 'A' | 'B', size: PageSize) => {
+      throwIfStopped(shouldStop)
+      const sourcePage = await doc.getPage(number)
+      let canvas: HTMLCanvasElement | undefined
+      try {
+        canvas = await renderPageCanvas(sourcePage, CHECKBOX_REVIEW_SCALE)
+        return targets.map(target => {
+          const from = target.side === 'A' ? sizeA : sizeB
+          const box = target.side === side ? target.box : projectBox(target.box, from, size)
+          const width = Math.round((target.box.x1 - target.box.x0) * CHECKBOX_REVIEW_SCALE) + 2 * CHECKBOX_PAD
+          const height = Math.round((target.box.y1 - target.box.y0) * CHECKBOX_REVIEW_SCALE) + 2 * CHECKBOX_PAD
+          return readCheckboxPatch(canvas!, size, box, width, height)
+        })
+      } finally {
+        sourcePage.cleanup()
+        if (canvas) canvas.width = canvas.height = 0
+      }
+    }
+    try {
+      const patchesA = await readSide(left, pageA, 'A', sizeA)
+      const patchesB = await readSide(right, pageB, 'B', sizeB)
+      targets.forEach((target, i) => {
+        const isA = target.side === 'A'
+        const source = isA ? patchesA[i] : patchesB[i]
+        const other = isA ? patchesB[i] : patchesA[i]
+        if (!source || !other) return
+        const verified = compareCheckboxPatches(source, other, target.checked)
+        if (!verified) return
+        if (verified.kind === 'same') {
+          reviews.set(target.id, verified)
+          return
+        }
+        const from = isA ? sizeA : sizeB
+        const to = isA ? sizeB : sizeA
+        const box = projectBox(target.box, from, to)
+        const dx = verified.dx / CHECKBOX_REVIEW_SCALE * to.width / from.width
+        const dy = verified.dy / CHECKBOX_REVIEW_SCALE * to.height / from.height
+        reviews.set(target.id, {
+          kind: 'state', checked: verified.checked,
+          box: { x0: box.x0 + dx, x1: box.x1 + dx, y0: box.y0 + dy, y1: box.y1 + dy },
+        })
+      })
+    } catch (error) {
+      if (isAbortError(error) || shouldStop?.()) throw error
+      // Optional re-check could not render: keep the candidates marked for manual review.
+    }
+  }
+  return reviews
+}
+
+export async function extractDocumentPair(
+  a: { bytes: Uint8Array; name: string; path: string },
+  b: { bytes: Uint8Array; name: string; path: string },
+  serial: boolean,
+  onProgress: (side: 'A' | 'B', progress: ExtractProgress) => void,
+  shouldStop?: () => boolean,
+): Promise<ExtractedPair> {
+  const reportA = (p: ExtractProgress) => onProgress('A', p)
+  const reportB = (p: ExtractProgress) => onProgress('B', p)
+  let left: PreparedDocument | undefined
+  let right: PreparedDocument | undefined
+  try {
+    left = await prepareDocument(a.bytes, a, reportA, shouldStop)
+    right = await prepareDocument(b.bytes, b, reportB, shouldStop)
+    const layout = (item: PreparedDocument) => item.drafts.map((draft, i) => ({ ...draft, regionCount: item.ocrPlan[i].length }))
+    const pages = sharedOcrPages(layout(left), layout(right))
+    let docA: DocumentData
+    let docB: DocumentData
+    if (serial) {
+      docA = await extractPreparedDocument(left, pages, reportA, shouldStop)
+      docB = await extractPreparedDocument(right, pages, reportB, shouldStop)
+    } else {
+      const [resultA, resultB] = await Promise.allSettled([
+        extractPreparedDocument(left, pages, reportA, shouldStop),
+        extractPreparedDocument(right, pages, reportB, shouldStop),
+      ])
+      if (resultA.status === 'rejected') throw resultA.reason
+      if (resultB.status === 'rejected') throw resultB.reason
+      docA = resultA.value
+      docB = resultB.value
+    }
+    throwIfStopped(shouldStop)
+    const checkboxReviews = await reviewCheckboxes(left.doc, right.doc, docA, docB, reportA, shouldStop)
+    throwIfStopped(shouldStop)
+    return { a: docA, b: docB, checkboxReviews }
+  } finally {
+    await Promise.allSettled([left?.doc.destroy(), right?.doc.destroy()])
   }
 }

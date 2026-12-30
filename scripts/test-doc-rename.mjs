@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
 import {
   buildSafeFilename,
   cleanExtractedChineseName,
@@ -224,4 +225,83 @@ test('OCR 空间关系可定位受理号、项目名称和批准日期', async (
   assert.equal(await extractReceiptNumberReview(ctx), 'ABC1234567')
   assert.equal(await extractProjectNameAcceptanceCorrection(ctx), '示例项目甲')
   assert.equal(await extractDateCertificate(ctx), '20261222')
+})
+
+test('PDF 命名文本优先，仅缺字段或无法判型时补 OCR', async (t) => {
+  const title = '中华人民共和国医疗器械注册证'
+  const cert = '注册证编号：国械注进20990000001'
+  const name = '产品名称：示例器械甲'
+  const date = '批准日期：二〇二六年十二月二十二日'
+  const expected = '注册证-20261222-国械注进20990000001-示例器械甲.pdf'
+  const page = (...rows) => ocrLinesToPage(rows.map((row, i) => ocrLine(row, [240, 120 + i * 160, 1500, 240 + i * 160])), OCR_PAGE_SCALE)
+  const full = page(title, cert, name, date)
+  const fixture = { text: full, ocr: full, ocrCalls: 0, renameCalls: 0 }
+  const oldWindow = globalThis.window
+  globalThis.window = {
+    docRenameFixture: fixture,
+    docRenameApi: {
+      readFile: async () => new Uint8Array([1]),
+      rename: async ([{ from, toName }]) => {
+        fixture.renameCalls += 1
+        return { items: [{ from, to: toName, finalName: toName, ok: true }] }
+      },
+    },
+  }
+  t.after(() => {
+    if (oldWindow === undefined) delete globalThis.window
+    else globalThis.window = oldWindow
+  })
+
+  const libUrl = new URL('../src/pages/docRename/lib/', import.meta.url).href
+  const pdfMock = `
+    const fixture = window.docRenameFixture;
+    export const loadPdfDocument = async () => ({ numPages: 1, destroy: async () => {} });
+    export const readPageData = async () => fixture.text;
+    export const ocrPdfPages = async () => { fixture.ocrCalls++; return [fixture.ocr]; };
+    export const decodePdfQr = async () => [];
+    export const extractDocxText = async () => '';
+  `
+  // Exercise the real processor with deterministic text-layer and OCR inputs, without Electron.
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL?.startsWith(libUrl) && /^\.\/\w+$/.test(specifier)) {
+        if (specifier === './pdf') return { url: 'data:text/javascript,' + encodeURIComponent(pdfMock), shortCircuit: true }
+        return nextResolve(`${specifier}.ts`, context)
+      }
+      return nextResolve(specifier, context)
+    },
+  })
+  const { processSingleFile } = await import('../src/pages/docRename/lib/processor.ts').finally(() => hook.deregister())
+  const file = { path: '/synthetic/source.pdf', name: 'source.pdf' }
+  const run = (useOcr = true, renamedNames = []) => processSingleFile(file, {
+    checkQr: false, qrTargetText: '', useOcr, initialFiles: [file], renamedNames, log: () => {},
+  })
+
+  assert.equal((await run()).newFilename, expected)
+  assert.equal(fixture.ocrCalls, 0, '完整的文本层不启动 OCR')
+
+  fixture.text = page(title, cert, date)
+  fixture.ocr = page('产品名称：示例器械甲')
+  assert.equal((await run()).newFilename, expected)
+  assert.equal(fixture.ocrCalls, 1, '缺字段时复用同一次 OCR 结果')
+  assert.match((await run(false)).newFilename, /未知产品/)
+  assert.equal(fixture.ocrCalls, 1, '关闭 OCR 后不补识别')
+
+  fixture.text = page()
+  fixture.ocr = page(title, cert, name, date, '原证予以废止')
+  assert.equal((await run()).newFilename, `（纠错后）${expected}`)
+  assert.equal(fixture.ocrCalls, 2, '扫描件保留 OCR 判型、取字段和纠错')
+  assert.equal(fixture.renameCalls, 4)
+  assert.equal((await run(false)).success, false)
+  assert.equal(fixture.renameCalls, 4, '无法判型不执行改名')
+
+  fixture.text = page('技术要求')
+  assert.match((await run()).failureReason, /同文件夹中未找到可参考/)
+  assert.equal((await run(true, [expected])).newFilename, expected.replace('注册证-', '技术要求-'))
+  assert.equal(fixture.ocrCalls, 2, '引用同目录已改名的证件，不用 OCR 补参考')
+
+  fixture.text = page('受理通知书', '受理号：ABC1234567', '2026年12月22日')
+  fixture.ocr = page('项目名称：示例项目甲')
+  assert.equal((await run()).newFilename, 'ABC1234567-20261222-示例项目甲-受理通知书.pdf')
+  assert.equal(fixture.ocrCalls, 3, '配置中的常规字段缺失也会补 OCR')
 })

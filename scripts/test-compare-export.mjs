@@ -269,8 +269,9 @@ test('Excel 主表每条差异占上下两行，差异文字着色且四列只�
 
   const summary = workbook.getWorksheet('比对汇总')
   const summaryHeaders = summary.getRow(1).values.slice(1)
-  assert.equal(summaryHeaders.length, 16)
+  assert.equal(summaryHeaders.length, 17)
   assert.equal(summaryHeaders[15], 'OCR 待复核')
+  assert.equal(summaryHeaders[16], '勾选待确认')
   assert.equal(summaryHeaders.includes('校验码'), false)
   const summaryRow = summary.getRow(2).values.slice(1)
   assert.equal(summaryRow[0], 1)
@@ -299,4 +300,21 @@ test('无差异组合也占上下两行并在带日期文件行显示四列', as
   assert.equal(plainValue(detail.getCell(3, 13)), 'TESTCODE12345')
   assert.equal(plainValue(detail.getCell(3, 14)), '国械注进20990000001')
   assert.equal(plainValue(detail.getCell(3, 15)), '示例医疗器械')
+})
+
+test('勾选待确认不计为勾选状态不符，也不标成精确文本', async () => {
+  const combo = makeCombo()
+  combo.versions[0].result.diffs = [
+    makeDiff('pending', { type: '勾选不符', hasOcr: false, matchUncertain: true, orderY: 10 }),
+    makeDiff('changed', { type: '勾选不符', hasOcr: false, matchUncertain: false, orderY: 20 }),
+  ]
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(await buildCompareWorkbook(buildExportPayload([combo])))
+  const detail = workbook.getWorksheet('差异明细')
+  assert.equal(plainValue(detail.getCell(2, 5)), '勾选待确认')
+  assert.equal(plainValue(detail.getCell(2, 11)), '匹配待确认')
+  assert.equal(plainValue(detail.getCell(4, 5)), '勾选不符')
+  const summary = workbook.getWorksheet('比对汇总')
+  assert.equal(plainValue(summary.getCell(2, 15)), 1)
+  assert.equal(plainValue(summary.getCell(2, 17)), 1)
 })

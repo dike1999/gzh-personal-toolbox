@@ -138,8 +138,9 @@ try {
 
   const summary = workbook.getWorksheet('比对汇总')
   const summaryHeaders = summary.getRow(1).values.slice(1)
-  assert.equal(summaryHeaders.length, 16)
+  assert.equal(summaryHeaders.length, 17)
   assert.equal(summaryHeaders[15], 'OCR 待复核')
+  assert.equal(summaryHeaders[16], '勾选待确认')
   assert.equal(summaryHeaders.includes('校验码'), false)
   assert.equal(summary.rowCount, 3)
   const row1 = summary.getRow(2).values.slice(1)

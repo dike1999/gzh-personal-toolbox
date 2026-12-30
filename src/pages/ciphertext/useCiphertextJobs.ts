@@ -74,9 +74,11 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
             if (updates.length) {
               setProgress(`正在写出 ${name}`)
               const result = await window.ciphertextApi.assemble(path, updates, outputSuffix)
-              const review = pages.some(page => !page.modified && !page.homepage && ![
-                '页码范围外，保留原页', '手动保留原页', '本页不遮盖', '手动取消本页遮盖',
-              ].includes(page.note))
+              const review = pages.some(page => page.note.startsWith('OCR 失败') || (
+                !page.modified && !page.homepage && ![
+                  '页码范围外，保留原页', '手动保留原页', '本页不遮盖', '手动取消本页遮盖',
+                ].includes(page.note)
+              ))
               if (review) warnings++
               updateItem(path, {
                 status: review ? 'warning' : 'done', pages, outputPath: result.outputPath,

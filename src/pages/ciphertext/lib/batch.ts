@@ -1,3 +1,20 @@
+import type { CiphertextPreview } from '../../../shared/types'
+
+const MAX_PREVIEW_FILES = 20
+
+export function mergeFilePreview(current: CiphertextPreview[], incoming: CiphertextPreview, mergePages = false) {
+  const existing = current.find(item => item.filePath === incoming.filePath)
+  if (!existing) return [...current, incoming].slice(-MAX_PREVIEW_FILES)
+
+  const pages = mergePages
+    ? [
+        ...existing.pages.filter(page => !incoming.pages.some(next => next.page === page.page)),
+        ...incoming.pages,
+      ].sort((a, b) => a.page - b.page)
+    : incoming.pages
+  return current.map(item => item === existing ? { ...incoming, pages } : item)
+}
+
 export function checkCancelled(shouldStop?: () => boolean) {
   if (shouldStop?.()) throw new DOMException('已取消，未写出当前文件', 'AbortError')
 }

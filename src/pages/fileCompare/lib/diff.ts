@@ -540,8 +540,8 @@ export function missingFieldItem(
 }
 
 export function checkboxDiffItem(
-  a: CheckboxField | undefined,
-  b: CheckboxField | undefined,
+  a: Pick<CheckboxField, 'box' | 'checked'> | undefined,
+  b: Pick<CheckboxField, 'box' | 'checked'> | undefined,
   meta: CompareMeta,
 ): DiffItem {
   const textA = a ? (a.checked ? '☑ 已勾选' : '☐ 未勾选') : '（无对应勾选框）'
@@ -557,13 +557,14 @@ export function checkboxDiffItem(
     highlighted: meta.highlighted,
     hasOcr: meta.hasOcr,
     lowConfidence: meta.lowConfidence,
-    matchUncertain: meta.matchUncertain,
+    matchUncertain: meta.matchUncertain || !a || !b,
     aText: textA,
     bText: textB,
     aSpans: [{ kind: 'replace', text: textA }],
     bSpans: [{ kind: 'replace', text: textB }],
     reason:
-      `勾选状态不一致：A ${stateA}，B ${stateB}（疑似漏勾、误勾或漏抄勾选项）` +
+      (a && b ? `勾选状态不一致：A ${stateA}，B ${stateB}`
+        : `仅一侧找到勾选框：A ${stateA}，B ${stateB}；请对照原图复核`) +
       (meta.hasOcr ? '；含图片文字 OCR 识别结果，可能为识别误差，建议对照原图确认' : '') +
       (meta.lowConfidence ? '；OCR 置信度偏低，建议优先对照原图复核' : ''),
     rectA: a?.box,

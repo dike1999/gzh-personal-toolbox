@@ -6,7 +6,7 @@ import type {
 } from '../../../shared/types'
 import type { CompareResult, DiffItem, FieldSourceMode } from '../types'
 import { autoSourceOf, EMPTY_IDENTITY, resolveSourceIdentity } from './identity.ts'
-import { applyRoleOverrides, filterSuppressedDiffs } from './report.ts'
+import { applyRoleOverrides, filterSuppressedDiffs, isUnconfirmedCheckbox } from './report.ts'
 
 export interface CompareFileStamp {
   path: string
@@ -54,6 +54,7 @@ export interface DiffStats {
   text: number
   symbol: number
   checkbox: number
+  checkboxPending: number
   ocrPending: number
 }
 
@@ -138,6 +139,7 @@ export function countDiffTypes(diffs: DiffItem[]): DiffStats {
     text: 0,
     symbol: 0,
     checkbox: 0,
+    checkboxPending: 0,
     ocrPending: 0,
   }
   for (const diff of diffs) {
@@ -145,6 +147,7 @@ export function countDiffTypes(diffs: DiffItem[]): DiffStats {
     else if (diff.type === '多填') stats.extra += 1
     else if (diff.type === '文字不符') stats.text += 1
     else if (diff.type === '空格符号不符') stats.symbol += 1
+    else if (isUnconfirmedCheckbox(diff)) stats.checkboxPending += 1
     else if (diff.type === '勾选不符') stats.checkbox += 1
   }
   return stats

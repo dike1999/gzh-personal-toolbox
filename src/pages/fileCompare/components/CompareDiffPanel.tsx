@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronUp } from 'lucide-react'
 import { useState } from 'react'
-import { isFixedSymbolDiff } from '../lib/report'
+import { isFixedSymbolDiff, isUnconfirmedCheckbox } from '../lib/report'
 import type { DiffItem, DiffType } from '../types'
 import type { FileCompareModel } from '../useFileCompare'
 import CompareDiffContent from './CompareDiffContent'
@@ -50,7 +50,7 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
             </>
           )}
           {model.uncertainMatchCount > 0 && (
-            <span className="cmp-diff-note" title="字段候选位置接近，建议优先人工确认">匹配待确认 {model.uncertainMatchCount}</span>
+            <span className="cmp-diff-note" title="字段或勾选框无法可靠配对，建议对照原页">匹配待确认 {model.uncertainMatchCount}</span>
           )}
           {result.ocrRegions > 0 && (
             <span
@@ -204,7 +204,7 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                       <td className="cmp-col-meta">
                         <span className="cmp-loc-text" title={item.location}>{item.location}</span>
                         <div className="cmp-meta-row">
-                          <span className={`cmp-type is-${TYPE_CLASS[item.type]}`}>{item.type}</span>
+                          <span className={`cmp-type is-${TYPE_CLASS[item.type]}`}>{isUnconfirmedCheckbox(item) ? '勾选待确认' : item.type}</span>
                           <span className={`cmp-priority${item.isFilled ? ' is-filled' : ' is-fixed'}`}>
                             {item.isFilled ? '填写内容' : '表单固定'}
                           </span>
@@ -252,7 +252,7 @@ export default function CompareDiffPanel({ model }: { model: FileCompareModel })
                               </button>
                             </>
                           )}
-                          {item.matchUncertain && <span className="cmp-badge is-match-uncertain" title="字段候选位置接近，建议优先人工确认">匹配待确认</span>}
+                          {item.matchUncertain && <span className="cmp-badge is-match-uncertain" title="无法可靠配对，建议对照原页">匹配待确认</span>}
                         </div>
                       </td>
                       <td className="cmp-col-compare">

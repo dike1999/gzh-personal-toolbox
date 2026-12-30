@@ -10,13 +10,21 @@ export function filterSuppressedDiffs(diffs: DiffItem[]): DiffItem[] {
   return diffs.filter((diff) => !isFixedSymbolDiff(diff))
 }
 
+export function isUnconfirmedCheckbox(diff: Pick<DiffItem, 'type' | 'matchUncertain'>): boolean {
+  return diff.type === '勾选不符' && diff.matchUncertain === true
+}
+
+export function isExactDiff(diff: DiffItem): boolean {
+  return !diff.hasOcr && !isUnconfirmedCheckbox(diff)
+}
+
 export function filterDiffs(
   filter: DiffFilter,
   diffs: DiffItem[],
   reviewedIds: ReadonlySet<string>,
 ): DiffItem[] {
   if (filter === 'all') return diffs
-  if (filter === 'exact') return diffs.filter((diff) => !diff.hasOcr)
+  if (filter === 'exact') return diffs.filter(isExactDiff)
   if (filter === 'pending') return diffs.filter((diff) => diff.hasOcr && !reviewedIds.has(diff.id))
   if (filter === 'uncertain') return diffs.filter((diff) => diff.matchUncertain)
   return diffs.filter((diff) => (filter === 'filled' ? diff.isFilled : !diff.isFilled))
