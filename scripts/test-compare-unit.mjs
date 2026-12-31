@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
 import { compareCharText } from '../src/pages/fileCompare/lib/diff.ts'
 import { buildPageFields } from '../src/pages/fileCompare/lib/fields.ts'
 import { compareDocuments } from '../src/pages/fileCompare/lib/align.ts'
@@ -120,6 +121,131 @@ test('分块失衡且有同位置锚点的少文本页才共用 OCR 区域，左
   assert.equal(sharedOcrPages([a], [{ ...b, runs: [run('x', '不可对应的标题', [310, 500, 400, 520])] }]).size, 0)
   assert.equal(sharedOcrPages([a], [{ ...b, runs: [...b.runs, run('rich', '内容'.repeat(110), [0, 0, 90, 10])] }]).size, 0)
   assert.equal(sharedOcrPages([a], [b, { ...b, page: 4 }]).size, 0)
+})
+
+test('共同区域 OCR 仅认出图块的第一行时补认第二行，已完整识别时不重复 OCR', async (t) => {
+  const width = 120
+  const height = 170
+  const ops = { save: 1, restore: 2, transform: 3, paintImageXObject: 4 }
+  const texts = new Map([[15, 'Same first line'], [30, 'Batch Code: A100002'], [45, 'Batch Code: B900004'], [60, 'Same last line']])
+  const calls = []
+  let partial = true
+  const fixture = {
+    pdf: (id) => {
+      const regions = [[12, 34, 104, 84], [12, 94, 104, 114]]
+      if (id === 1) for (let i = 0; i < 12; i++) {
+        const x = 8 + i % 4 * 27
+        const y = 124 + Math.floor(i / 4) * 12
+        regions.push([x, y, x + 16, y + 6])
+      }
+      const page = {
+        getViewport: ({ scale }) => ({ width: width * scale, height: height * scale, scale }),
+        getOperatorList: async () => ({
+          fnArray: regions.flatMap(() => [ops.save, ops.transform, ops.paintImageXObject, ops.restore]),
+          argsArray: regions.flatMap(([x0, y0, x1, y1]) => [[], [x1 - x0, 0, 0, y1 - y0, x0, height - y1], [], []]),
+        }),
+        getTextContent: async () => ({ items: ['Example Form', 'Source Copy'].map((str, i) => ({
+          str, width: 56, height: 6, transform: [1, 0, 0, 1, 12, height - 12 - i * 12],
+        })) }),
+        getAnnotations: async () => [],
+        cleanup: () => {},
+        render: ({ canvasContext, viewport }) => {
+          canvasContext.marks = [[20, 41, 55, 47, 15], [20, 65, 62, 72, id === 1 ? 30 : 45], [20, 101, 55, 107, 60]]
+            .map(([x0, y0, x1, y1, shade]) => [x0 * viewport.scale, y0 * viewport.scale, x1 * viewport.scale, y1 * viewport.scale, shade])
+          return { promise: Promise.resolve() }
+        },
+      }
+      return { numPages: 1, getPage: async () => page, destroy: async () => {} }
+    },
+    recognize: async (rgba, w) => {
+      const whole = w === width * 4
+      calls.push(whole ? 'page' : 'block')
+      const found = new Map()
+      for (let i = 0; i < rgba.length; i += 4) {
+        const shade = rgba[i]
+        if (!texts.has(shade) || (whole && partial && (shade === 30 || shade === 45))) continue
+        const x = i / 4 % w
+        const y = Math.floor(i / 4 / w)
+        let box = found.get(shade)
+        if (!box) found.set(shade, box = { x0: x, y0: y, x1: x + 1, y1: y + 1 })
+        box.x0 = Math.min(box.x0, x)
+        box.x1 = Math.max(box.x1, x + 1)
+        box.y1 = Math.max(box.y1, y + 1)
+      }
+      return [...found].map(([shade, box]) => ({ text: texts.get(shade), score: 0.99, box }))
+    },
+  }
+  const oldDocument = globalThis.document
+  globalThis.compareOcrFixture = fixture
+  globalThis.document = {
+    createElement: () => {
+      const context = {
+        fillRect: () => {},
+        getImageData(x, y, w, h) {
+          const data = new Uint8ClampedArray(w * h * 4).fill(255)
+          for (const [x0, y0, x1, y1, shade] of context.marks) {
+            for (let row = Math.max(y0, y); row < Math.min(y1, y + h); row++) {
+              for (let col = Math.max(x0, x); col < Math.min(x1, x + w); col++) {
+                const i = ((row - y) * w + col - x) * 4
+                data.fill(shade, i, i + 3)
+              }
+            }
+          }
+          return { data, width: w, height: h }
+        },
+      }
+      return { getContext: () => context }
+    },
+  }
+  t.after(() => {
+    delete globalThis.compareOcrFixture
+    if (oldDocument === undefined) delete globalThis.document
+    else globalThis.document = oldDocument
+  })
+
+  // Use the real page planning, extraction, and comparison with deterministic OCR output.
+  const extractUrl = new URL('../src/pages/fileCompare/lib/extract.ts', import.meta.url)
+  const mocks = new Map([
+    ['pdfjs-dist', `export const OPS = ${JSON.stringify(ops)};
+      export const GlobalWorkerOptions = {}, AnnotationMode = { DISABLE: 0 }, Util = { transform: (_, matrix) => matrix };
+      export const getDocument = ({ data }) => ({ promise: Promise.resolve(globalThis.compareOcrFixture.pdf(data[0])) });`],
+    ['pdfjs-dist/build/pdf.worker.min.mjs?url', 'export default "";'],
+    ['../../../lib/ocr', 'export const prepareOcr = async () => {}; export const recognizeImage = (...args) => globalThis.compareOcrFixture.recognize(...args);'],
+  ])
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === extractUrl.href) {
+        if (mocks.has(specifier)) return { url: 'data:text/javascript,' + encodeURIComponent(mocks.get(specifier)), shortCircuit: true }
+        if (specifier === '../../../lib/device') return nextResolve(`${specifier}.ts`, context)
+      }
+      return nextResolve(specifier, context)
+    },
+  })
+  const { extractDocumentPair } = await import(extractUrl.href).finally(() => hook.deregister())
+  const file = (id) => ({ bytes: Uint8Array.of(id), name: `sample-${id}.pdf`, path: `/synthetic/sample-${id}.pdf` })
+  const compare = async (left, right, serial, expectedBlocks) => {
+    calls.length = 0
+    const progress = new Map()
+    const { a, b } = await extractDocumentPair(file(left), file(right), serial, (side, p) => {
+      if (p.phase === 'ocr') {
+        assert.ok(p.done <= p.total)
+        progress.set(side, p)
+      }
+    })
+    const { diffs } = compareDocuments(a, b)
+    assert.equal(diffs.length, 1, '同一图块的第二行真差异不能漏报')
+    assert.equal(diffs[0].type, '文字不符')
+    assert.match(diffs[0].aText, left === 1 ? /A100002/ : /B900004/)
+    assert.match(diffs[0].bText, right === 1 ? /A100002/ : /B900004/)
+    assert.equal(calls.filter(call => call === 'page').length, 2)
+    assert.equal(calls.filter(call => call === 'block').length, expectedBlocks)
+    assert.equal(progress.size, 2)
+    for (const { done, total } of progress.values()) assert.equal(done, total)
+  }
+  await compare(1, 2, true, 2)
+  await compare(2, 1, false, 2)
+  partial = false
+  await compare(1, 2, false, 0)
 })
 
 function checkboxPatch({ shift = 0, frame = true, tick = null } = {}) {

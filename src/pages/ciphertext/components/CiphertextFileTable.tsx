@@ -52,7 +52,7 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
                 ×
               </button>
               <span className={`cipher-status is-${file.status}`}>
-                {STATUS_TEXT[file.status]}
+                {file.status === 'warning' && !file.outputPath ? '未输出，需复核' : STATUS_TEXT[file.status]}
               </span>
               {['done', 'warning', 'skipped'].includes(file.status) && (
                 <span className="cipher-summary">
@@ -89,7 +89,7 @@ export default function CiphertextFileTable({ model }: { model: FileTableProps }
                 {page => (
                   <li key={page.page} style={{ height: 32 }} className={page.modified ? 'is-modified' : ''}>
                     <span>第 {page.page} 页</span>
-                    <span>{page.note}</span>
+                    <span title={page.note}>{page.note}</span>
                     {page.resultNumbers > 0 && <span>数字单元格 {page.resultNumbers}</span>}
                   </li>
                 )}

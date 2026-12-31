@@ -14,6 +14,7 @@ import type {
 } from '../../src/shared/types'
 import { loadToolConfig, requireRaProcessSettings } from './config'
 import { loadSheet, readColumn, uniqueOutputPath } from './excel'
+import { needsSpUploadReview, processSpUploads, readSpUploadNames, SP_UPLOAD_SUCCESS, type ProjectUploadFile } from './spUpload'
 import {
   dismissBlockingOverlay,
   launchChrome,
@@ -125,10 +126,10 @@ function filenameLengthInfo(filePath: string): { name: string; bytes: number } {
   return { name, bytes: filenameBytes(name) }
 }
 
-function shortenUploadFilename(filePath: string): { path: string; changed: boolean; newName: string } {
+function uploadFileName(filePath: string): string {
   const info = filenameLengthInfo(filePath)
   if (info.bytes <= UPLOAD_FILENAME_MAX_BYTES) {
-    return { path: filePath, changed: false, newName: path.basename(filePath) }
+    return path.basename(filePath)
   }
   const parsed = path.parse(filePath)
   const lastDash = parsed.name.lastIndexOf('-')
@@ -144,7 +145,7 @@ function shortenUploadFilename(filePath: string): { path: string; changed: boole
   if (newBytes > UPLOAD_FILENAME_MAX_BYTES) {
     throw new Error(`文件名缩短后仍超过 ${UPLOAD_FILENAME_MAX_BYTES} 字节：${newName}`)
   }
-  return { path: filePath, changed: true, newName }
+  return newName
 }
 
 async function waitForProjectList(page: Page, log: LogFn): Promise<void> {
@@ -269,106 +270,100 @@ async function waitForUploadDialog(page: Page, log: LogFn): Promise<void> {
   }
 }
 
-async function waitForUploadComplete(page: Page, expectedNames: string[], log: LogFn): Promise<void> {
+async function waitForUploadToSettle(page: Page, expectedNames: string[], signal?: AbortSignal): Promise<void> {
   const started = Date.now()
   let dialogAbsent = 0
   let namesAbsent = 0
   const required = 5
   while (Date.now() - started < UPLOAD_TIMEOUT) {
+    signal?.throwIfAborted()
     const dialog = page.locator(UPLOAD_DIALOG)
     const visible = (await dialog.count()) > 0 && (await dialog.first().isVisible())
     if (!visible) {
       dialogAbsent += 1
-      log(`上传弹窗未显示，连续确认 ${dialogAbsent}/${required}`)
-      if (dialogAbsent >= required) {
-        log('上传弹窗已稳定关闭，确认本批文件上传流程结束')
-        return
-      }
+      if (dialogAbsent >= required) return
       await sleep(1000)
       continue
     }
     dialogAbsent = 0
     let text = ''
     try {
-      text = await dialog.first().innerText()
+      text = await dialog.first().innerText({ timeout: 1000 })
     } catch {
-      text = ''
+      await sleep(1000)
+      continue
     }
     if (textContainsAny(text, UPLOAD_FAILURE_KEYWORDS)) {
-      throw new Error(`上传弹窗中检测到失败状态：${text.replace(/\s+/g, ' ').slice(0, 240)}`)
+      throw new Error('上传弹窗提示失败，需核对实际结果')
     }
     const pending = expectedNames.filter((name) => text.includes(name))
     if (!pending.length) {
       namesAbsent += 1
-      log(`所有待上传文件名已从弹窗中消失，连续确认 ${namesAbsent}/${required}`)
       if (namesAbsent >= required) return
     } else {
       namesAbsent = 0
-      log(`上传队列中仍有文件：${pending.join(', ')}`)
     }
     await sleep(1000)
   }
-  throw new Error(`上传未在规定时间内完成：${expectedNames.join(', ')}`)
+  throw new Error('等待上传状态超时')
 }
 
-async function waitForFilesInDialog(page: Page, expectedNames: string[]): Promise<void> {
+async function waitForFilesInDialog(page: Page, expectedNames: string[], signal?: AbortSignal): Promise<boolean> {
   const started = Date.now()
+  const dialog = page.locator(UPLOAD_DIALOG).first()
   while (Date.now() - started < 30000) {
+    signal?.throwIfAborted()
     try {
-      const text = await page.locator(UPLOAD_DIALOG).first().innerText()
-      if (expectedNames.every((name) => text.includes(name))) return
+      if (!await dialog.isVisible()) return false
+      const text = await dialog.innerText({ timeout: 1000 })
+      if (expectedNames.every((name) => text.includes(name))) return true
     } catch {
       // dialog may be re-rendering
     }
     await sleep(300)
   }
-  throw new Error(`文件未在上传弹窗中出现：${expectedNames.join(', ')}`)
+  throw new Error('文件未在上传弹窗中出现')
 }
 
-async function uploadFilesToCurrentFolder(page: Page, pdfPaths: string[], log: LogFn): Promise<void> {
-  const sourcePaths: string[] = []
-  for (const item of pdfPaths) {
-    const resolved = resolvePath(item)
-    const stat = await fs.stat(resolved)
-    if (!stat.isFile()) throw new Error(`上传路径不是文件：${resolved}`)
-    sourcePaths.push(resolved)
-  }
-  if (!sourcePaths.length) throw new Error('没有可上传的文件')
-
+async function uploadFilesToCurrentFolder(
+  page: Page, files: ProjectUploadFile[], log: LogFn, onSubmit: () => void, signal?: AbortSignal,
+): Promise<void> {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ra_upload_'))
   const uploadPaths: string[] = []
-  const names = new Set<string>()
   try {
-    for (const sourcePath of sourcePaths) {
-      const shortened = shortenUploadFilename(sourcePath)
+    for (const { path: sourcePath, name } of files) {
+      signal?.throwIfAborted()
+      if (!(await fs.stat(sourcePath)).isFile()) throw new Error('上传路径不是文件')
       let uploadPath = sourcePath
-      if (shortened.changed) {
-        uploadPath = path.join(tempDir, shortened.newName)
-        await fs.copyFile(sourcePath, uploadPath)
+      if (name !== path.basename(sourcePath)) {
+        uploadPath = path.join(tempDir, name)
+        await fs.copyFile(sourcePath, uploadPath, fs.constants.COPYFILE_EXCL)
       }
-      const name = path.basename(uploadPath)
-      if (names.has(name)) throw new Error(`待上传文件存在重复文件名：${name}`)
-      names.add(name)
       uploadPaths.push(uploadPath)
     }
-    const expectedNames = uploadPaths.map((item) => path.basename(item))
+    const expectedNames = files.map(file => file.name)
     await waitForUploadDialog(page, log)
     const input = page.locator(UPLOAD_FILE_INPUT).first()
+    await input.waitFor({ state: 'attached', timeout: WAIT_TIMEOUT })
+    signal?.throwIfAborted()
+    onSubmit()
     await input.setInputFiles(uploadPaths)
-    log(`已选择上传文件：${expectedNames.join(', ')}`)
+    log(`已选择 ${files.length} 个上传文件，等待远端核对`)
     await sleep(500)
-    await waitForFilesInDialog(page, expectedNames)
-    const start = page.locator(UPLOAD_START_BUTTON).first()
-    try {
-      if (await start.isVisible()) {
-        await start.click({ timeout: 2000 })
-        log('已点击上传开始按钮')
+    if (await waitForFilesInDialog(page, expectedNames, signal)) {
+      const start = page.locator(UPLOAD_START_BUTTON).first()
+      signal?.throwIfAborted()
+      try {
+        if (await start.isVisible()) {
+          await start.click({ timeout: 2000 })
+          log('已点击上传开始按钮')
+        }
+      } catch {
+        log('未确认开始按钮状态，将核对远端列表')
       }
-    } catch {
-      log('未找到开始按钮，继续')
     }
-    await waitForUploadComplete(page, expectedNames, log)
-    log('上传流程已确认完成')
+    // The queue closing is only a cue to inspect the file list, not a receipt.
+    await waitForUploadToSettle(page, expectedNames, signal)
   } finally {
     await fs.rm(tempDir, { recursive: true, force: true })
   }
@@ -376,6 +371,7 @@ async function uploadFilesToCurrentFolder(page: Page, pdfPaths: string[], log: L
 
 async function uploadProjects(
   rows: SpArchiveRow[],
+  prior: ReadonlyMap<number, SpArchiveItemResult>,
   profile: ReturnType<typeof loadToolConfig>['profile'],
   targetUrl: string,
   log: LogFn,
@@ -383,26 +379,34 @@ async function uploadProjects(
   signal?: AbortSignal,
 ): Promise<Map<number, string>> {
   const status = new Map<number, string>()
-  const projectMap = new Map<string, string[]>()
-  const projectRows = new Map<string, number[]>()
+  const projectMap = new Map<string, ProjectUploadFile[]>()
   for (const row of rows) {
+    signal?.throwIfAborted()
+    const priorStatus = prior.get(row.row)?.uploadStatus
+    if (priorStatus && needsSpUploadReview(priorStatus)) status.set(row.row, priorStatus)
     if (!row.project) {
-      status.set(row.row, '失败：项目编号为空')
+      if (!status.has(row.row)) status.set(row.row, '失败：项目编号为空')
       continue
     }
     if (!row.path) {
-      status.set(row.row, '失败：完整路径为空')
+      if (!status.has(row.row)) status.set(row.row, '失败：完整路径为空')
       continue
     }
     const resolved = resolvePath(row.path)
-    try {
-      await fs.access(resolved)
-    } catch {
+    if (!needsSpUploadReview(priorStatus) && !await fs.access(resolved).then(() => true, () => false)) {
       status.set(row.row, '失败：文件不存在')
       continue
     }
-    projectMap.set(row.project, [...(projectMap.get(row.project) ?? []), resolved])
-    projectRows.set(row.project, [...(projectRows.get(row.project) ?? []), row.row])
+    let name: string
+    try {
+      name = uploadFileName(resolved)
+    } catch {
+      if (!status.has(row.row)) status.set(row.row, '失败：上传文件名不符合要求')
+      continue
+    }
+    const files = projectMap.get(row.project) ?? []
+    files.push({ row: row.row, path: resolved, name, priorStatus })
+    projectMap.set(row.project, files)
   }
   if (!projectMap.size) {
     log('没有可上传的项目')
@@ -445,17 +449,22 @@ async function uploadProjects(
         const folderPage = await openProjectFolder(context, detailPage)
         await folderPage.waitForSelector(UPLOAD_BUTTON, { state: 'visible', timeout: WAIT_TIMEOUT })
         log('已进入项目文件管理页')
-        signal?.throwIfAborted()
-        await uploadFilesToCurrentFolder(folderPage, files, log)
-        for (const row of projectRows.get(projectNo) ?? []) status.set(row, '上传成功')
-        log(`项目编号 ${projectNo} 处理完成`)
-        for (const page of context.pages()) {
-          if (page !== listPage) await page.close().catch(() => undefined)
-        }
+        const names = files.map(file => file.name)
+        const results = await processSpUploads(
+          files,
+          () => readSpUploadNames(folderPage, names),
+          (queue, onSubmit) => uploadFilesToCurrentFolder(folderPage, queue, log, onSubmit, signal),
+          signal,
+        )
+        for (const [row, value] of results) status.set(row, value)
+        const confirmed = [...results.values()].filter(value => value === SP_UPLOAD_SUCCESS).length
+        log(`远端已确认 ${confirmed} 个文件，其余请查看逐行状态`)
       } catch (error) {
+        signal?.throwIfAborted()
         const reason = sanitizeStatusText(error)
         log(`项目编号 ${projectNo} 处理失败：${reason}`)
-        for (const row of projectRows.get(projectNo) ?? []) status.set(row, `失败：${reason}`)
+        for (const { row } of files) if (!status.has(row)) status.set(row, `失败：${reason}`)
+      } finally {
         for (const page of context.pages()) {
           if (page !== listPage) await page.close().catch(() => undefined)
         }
@@ -464,8 +473,8 @@ async function uploadProjects(
   } catch (error) {
     const reason = sanitizeStatusText(error)
     log(`上传流程中断：${reason}`)
-    for (const rowsOfProject of projectRows.values()) {
-      for (const row of rowsOfProject) {
+    for (const files of projectMap.values()) {
+      for (const { row } of files) {
         if (!status.has(row)) status.set(row, `失败：${reason}`)
       }
     }
@@ -507,6 +516,7 @@ export async function runArchive(
     noArchive: 0,
     uploadPlanned: 0,
     uploadSkipped: 0,
+    uploadPending: 0,
   }
   const prior = new Map(previous?.items.map(item => [item.row, item]))
   if (previous && (prior.size !== rows.length || rows.some(row => {
@@ -567,16 +577,21 @@ export async function runArchive(
 
   let uploadStatus = new Map<number, string>()
   if (options.enableUpload !== false) {
-    if (!config.raProcessProjectUrl) {
-      throw new Error('config.json 缺少 site.ra_process_project_url')
+    const url = URL.canParse(config.raProcessProjectUrl) ? new URL(config.raProcessProjectUrl) : null
+    if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+      throw new Error('请在应用配置中设置有效的项目列表地址')
     }
     log('')
     log('========== 第二步：上传 ==========')
     signal?.throwIfAborted()
     uploadStatus = await uploadProjects(
-      rows.filter(row => !previous || prior.get(row.row)?.uploadStatus.startsWith('失败')),
+      rows.filter(row => {
+        const last = prior.get(row.row)?.uploadStatus
+        return !previous || last?.startsWith('失败') || needsSpUploadReview(last)
+      }),
+      prior,
       profile,
-      config.raProcessProjectUrl,
+      url.href,
       log,
       onStage,
       signal,
@@ -589,7 +604,8 @@ export async function runArchive(
   const items: SpArchiveItemResult[] = rows.map((row) => {
     const archive = archiveResults.get(row.row) ?? { dest: row.dest, status: '未处理' }
     const upload = uploadStatus.get(row.row) ?? prior.get(row.row)?.uploadStatus ?? '未处理'
-    if (upload === '上传成功') stats.uploadPlanned += 1
+    if (upload === SP_UPLOAD_SUCCESS) stats.uploadPlanned += 1
+    else if (needsSpUploadReview(upload)) stats.uploadPending += 1
     else stats.uploadSkipped += 1
     return {
       row: row.row,
@@ -635,7 +651,7 @@ export async function runArchive(
 
   const planMap = new Map<string, { rows: number[]; files: string[] }>()
   for (const item of items) {
-    if (item.uploadStatus !== '上传成功') continue
+    if (item.uploadStatus !== SP_UPLOAD_SUCCESS) continue
     const entry = planMap.get(item.project) ?? { rows: [], files: [] }
     if (!entry.rows.includes(item.row)) entry.rows.push(item.row)
     if (!entry.files.includes(item.sourcePath)) entry.files.push(item.sourcePath)

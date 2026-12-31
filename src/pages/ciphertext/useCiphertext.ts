@@ -294,7 +294,7 @@ export function useCiphertext(): CiphertextModel {
     setIssues(current => {
       const next = { ...current }
       for (const entry of result.pages) {
-        next[`${path}:${entry.page}`] = entry.modified && !entry.note.startsWith('OCR 失败') ? '' : entry.note
+        next[`${path}:${entry.page}`] = entry.modified && !entry.reviewItems?.length && !entry.note.startsWith('OCR 失败') ? '' : entry.note
       }
       return next
     })

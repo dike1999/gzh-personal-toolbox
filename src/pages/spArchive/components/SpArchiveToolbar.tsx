@@ -78,7 +78,7 @@ export default function SpArchiveToolbar({ model }: { model: SpArchiveModel }) {
         {model.running && <button className="sp-btn" disabled={model.canceling} onClick={model.cancel}>
           {model.canceling ? '正在取消…' : '取消'}
         </button>}
-        {model.retry && <button className="sp-btn" onClick={model.retry}>重试失败项</button>}
+        {model.retry && <button className="sp-btn" onClick={model.retry}>复查 / 重试异常项</button>}
       </div>
     </header>
   )

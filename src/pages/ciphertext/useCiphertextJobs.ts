@@ -71,22 +71,20 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
               if (!stopped()) setProgress(`${name} · 第 ${page} / ${size} 页`)
             }, stopped)
             checkCancelled(stopped)
+            const review = pages.some(page => page.reviewItems?.length || (updates.length > 0 && (
+              page.note.startsWith('OCR 失败') || (!page.modified && !page.homepage && ![
+                '页码范围外，保留原页', '手动保留原页', '本页不遮盖', '手动取消本页遮盖',
+              ].includes(page.note))
+            )))
+            let outputPath = ''
             if (updates.length) {
               setProgress(`正在写出 ${name}`)
-              const result = await window.ciphertextApi.assemble(path, updates, outputSuffix)
-              const review = pages.some(page => page.note.startsWith('OCR 失败') || (
-                !page.modified && !page.homepage && ![
-                  '页码范围外，保留原页', '手动保留原页', '本页不遮盖', '手动取消本页遮盖',
-                ].includes(page.note)
-              ))
-              if (review) warnings++
-              updateItem(path, {
-                status: review ? 'warning' : 'done', pages, outputPath: result.outputPath,
-              })
+              outputPath = (await window.ciphertextApi.assemble(path, updates, outputSuffix)).outputPath
             } else {
               skipped++
-              updateItem(path, { status: 'skipped', pages })
             }
+            if (review) warnings++
+            updateItem(path, { status: review ? 'warning' : updates.length ? 'done' : 'skipped', pages, outputPath })
           }
         } catch (error) {
           if (stopped()) {
@@ -104,7 +102,7 @@ export function useCiphertextJobs({ files, optionsFor, updateItem, outputSuffix,
       }
       const cancelled = stopped() && done < total
       setOutcome(cancelled ? 'cancelled' : failed === total ? 'failed' : failed ? 'partial'
-        : skipped === total ? 'skipped' : warnings || skipped ? 'warning' : 'success')
+        : skipped === total && !warnings ? 'skipped' : warnings || skipped ? 'warning' : 'success')
       setProgress([
         cancelled ? '已取消' : mode === 'preview' ? '预览结束' : '处理结束',
         `${done} / ${total} 份`,

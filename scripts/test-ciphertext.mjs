@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { registerHooks } from 'node:module'
 import { PDFDocument } from 'pdf-lib'
 import {
   processPages,
@@ -12,6 +13,66 @@ import {
   mergeFilePreview,
 } from '../src/pages/ciphertext/lib/batch.ts'
 import { assembleCiphertextPdf } from '../electron/ciphertext/assemble.ts'
+
+test('已有标准要求遮盖时仍报告同页未定位的检验结果', async t => {
+  const fixture = {
+    numPages: 1,
+    getPage: async () => ({
+      pageNumber: 1,
+      getViewport: ({ scale }) => ({ width: 240 * scale, height: 300 * scale }),
+      getTextContent: async () => ({ items: [
+        { str: '标准要求', width: 40, height: 10, transform: [1, 0, 0, 1, 60, 250] },
+        { str: '这里是用于验证两项遮盖分别判断的合成表格正文', width: 100, height: 10, transform: [1, 0, 0, 1, 30, 180] },
+      ] }),
+      render: () => ({ promise: Promise.resolve() }),
+      cleanup: () => {},
+    }),
+    destroy: async () => {},
+  }
+  const previous = globalThis.document
+  globalThis.ciphertextPdfFixture = fixture
+  globalThis.document = { createElement: () => ({
+    getContext: () => ({
+      fillRect() {}, drawImage() {},
+      getImageData: (_, __, width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) }),
+    }),
+    toBlob: (callback) => callback(new Blob([new Uint8Array(1)])),
+  }) }
+  t.after(() => {
+    delete globalThis.ciphertextPdfFixture
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  })
+  const processorUrl = new URL('../src/pages/ciphertext/lib/processor.ts', import.meta.url)
+  const mocks = new Map([
+    ['pdfjs-dist', 'export const GlobalWorkerOptions = {}; export const getDocument = () => ({ promise: Promise.resolve(globalThis.ciphertextPdfFixture) });'],
+    ['pdfjs-dist/build/pdf.worker.min.mjs?url', 'export default "";'],
+    ['../../../lib/ocr', 'export const recognizeImage = () => { throw Error("unexpected OCR"); };'],
+  ])
+  const hook = registerHooks({ resolve(specifier, context, nextResolve) {
+    if (context.parentURL === processorUrl.href) {
+      if (mocks.has(specifier)) return { url: 'data:text/javascript,' + encodeURIComponent(mocks.get(specifier)), shortCircuit: true }
+      if (specifier === './batch') return nextResolve('./batch.ts', context)
+    }
+    return nextResolve(specifier, context)
+  } })
+  const { processPdf } = await import(processorUrl.href).finally(() => hook.deregister())
+  const options = { standardColumn: true, resultNumbers: true, ocr: false, ratio: 0.5, pageRange: { start: 1, end: 1 } }
+  const run = (patch) => processPdf(new Uint8Array(1), { ...options, ...patch })
+  const partial = await run({})
+  assert.equal(partial.updates.length, 1)
+  assert.equal(partial.pages[0].page, 1)
+  assert.equal(partial.pages[0].modified, true)
+  assert.deepEqual(partial.pages[0].reviewItems, ['检验结果'])
+  assert.match(partial.pages[0].note, /待复核：检验结果/)
+  const noOutput = await run({ standardColumn: false })
+  assert.equal(noOutput.updates.length, 0)
+  assert.deepEqual(noOutput.pages[0].reviewItems, ['检验结果'])
+  assert.equal((await run({ resultNumbers: false })).pages[0].reviewItems, undefined)
+  const manual = await run({ manualRects: { 1: [{ x0: 15, y0: 15, x1: 25, y1: 25 }] } })
+  assert.match(manual.pages[0].note, /追加手动矩形/)
+  assert.deepEqual(manual.pages[0].reviewItems, ['检验结果'])
+})
 
 test('cancellation discards the entire uncommitted PDF, including the final page', async () => {
   for (const stopAfter of [0, 1, 3]) {

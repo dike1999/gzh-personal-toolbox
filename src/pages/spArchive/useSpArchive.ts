@@ -159,7 +159,8 @@ export function useSpArchive(): SpArchiveModel {
   }
 
   const failedCount = result?.items.filter(item => item.status.startsWith('存档失败') || item.uploadStatus.startsWith('失败')).length ?? 0
-  const retry = failedCount && !running && lastInput === fingerprint ? () => void run(true) : undefined
+  const reviewCount = result?.stats.uploadPending ?? 0
+  const retry = (failedCount || reviewCount) && !running && lastInput === fingerprint ? () => void run(true) : undefined
   function cancel() {
     if (!running || canceling) return
     if (slot.state === 'waiting') {
@@ -177,22 +178,22 @@ export function useSpArchive(): SpArchiveModel {
   const archivePhase = canceling ? 'cancelling' : ['archive', 'upload', 'writeback'].includes(stage) ? 'writing' : running ? 'processing' : undefined
   useToolTask('sp-archive', {
     queueState: controls.queueState,
-    running, retry, cancel: canceling ? undefined : cancel,
+    running, retry: failedCount ? retry : undefined, cancel: canceling ? undefined : cancel,
     phase: archivePhase,
     detail: canceling ? '等待当前步骤结束' : stages[stage],
     outcome: stageError ? (error.includes('任务已取消') ? 'cancelled' : 'failed')
       : failedCount ? (failedCount === result?.items.length ? 'failed' : 'partial')
-      : !result?.items.length ? 'skipped' : 'success',
+      : reviewCount ? 'warning' : !result?.items.length ? 'skipped' : 'success',
   })
 
   async function run(retryFailed = false) {
     if (running || !excelPath || !archiveBase || !configPath) return
     if (loading || !preview || (!enableUpload && !enableArchive)) return
     if ((writeBack || enableUpload) && !window.confirm([
-      enableUpload && (retryFailed ? '将重试上传失败的项目，请确认远端没有重复文件。' : '将上传选定汇总中的项目文件。'),
+      enableUpload && (retryFailed ? '将先核对远端文件。只重试明确未提交的失败项，待核对项不会再次上传。' : '将上传选定汇总中的项目文件。'),
       writeBack && '将备份并回写原 Excel。',
       '确认执行？',
-    ].filter(Boolean).join('\\n'))) return
+    ].filter(Boolean).join('\n'))) return
     setLastInput(fingerprint)
     setCanceling(false)
     setResult(null)

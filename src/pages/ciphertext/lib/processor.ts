@@ -417,6 +417,14 @@ function emptyResult(page: number, note: string): CiphertextPageResult {
   }
 }
 
+function reviewColumns(result: CiphertextPageResult, options: CiphertextOptions): CiphertextPageResult {
+  const reviewItems: NonNullable<CiphertextPageResult['reviewItems']> = []
+  if (options.standardColumn && !result.standardColumn) reviewItems.push('标准要求')
+  if (options.resultNumbers && !result.resultNumbers) reviewItems.push('检验结果')
+  if (!reviewItems.length) return result
+  return { ...result, reviewItems, note: `${result.note}；待复核：${reviewItems.join('、')}` }
+}
+
 type TextItem = { str: string; transform: number[]; width: number; height: number }
 
 function isFrontMatter(text: string): boolean {
@@ -517,7 +525,7 @@ async function planPage(
   if (!rects.length) return automatic
 
   const { result } = automatic
-  let note = result.modified ? `${result.note}，已追加手动矩形` : '按手动矩形遮盖'
+  let note = result.modified || result.reviewItems?.length ? `${result.note}，已追加手动矩形` : '按手动矩形遮盖'
   if (result.note.startsWith('OCR 失败')) {
     note = ownRects?.length ? 'OCR 失败，仅按手动矩形遮盖，请复核' : result.note
   }
@@ -586,7 +594,7 @@ async function planAutomaticPage(
   if (!standardHeader) {
     if (options.forceStandardPages?.includes(page.pageNumber)) {
       return {
-        result: emptyResult(page.pageNumber, '按标准版处理但未找到表头，请用手动矩形模板'),
+        result: reviewColumns(emptyResult(page.pageNumber, '按标准版处理但未找到表头，请用手动矩形模板'), options),
         boxes: [],
       }
     }
@@ -624,7 +632,7 @@ async function planAutomaticPage(
     }
   }
   const resultHeader = findHeader(textLines, RESULT_KEYWORDS)
-  const pageWidth = page.getViewport({ scale: 1 }).width
+  const { width: pageWidth, height: pageHeight } = page.getViewport({ scale: 1 })
 
   const verticalLines = isScanned
     ? scannedVerticalLines
@@ -659,7 +667,7 @@ async function planAutomaticPage(
   }
   if (!standardColumn) {
     return {
-      result: emptyResult(page.pageNumber, '未识别到标准要求列边界'),
+      result: reviewColumns(emptyResult(page.pageNumber, '未识别到标准要求列边界'), options),
       boxes: [],
     }
   }
@@ -691,14 +699,21 @@ async function planAutomaticPage(
     bodyBottom = tableBottom
   }
   const boxes: Box[] = []
-  if (options.standardColumn) {
-    boxes.push({
-      x0: standardColumn.x0 + padding,
-      y0: bodyTop,
-      x1: standardColumn.x1 - padding,
-      y1: bodyBottom,
-    })
+  const addMask = (box: Box) => {
+    const bounds = {
+      x0: Math.max(0, box.x0), y0: Math.max(0, box.y0),
+      x1: Math.min(pageWidth, box.x1), y1: Math.min(pageHeight, box.y1),
+    }
+    if (!(bounds.x0 < bounds.x1 && bounds.y0 < bounds.y1)) return false
+    boxes.push(bounds)
+    return true
   }
+  const standardMasked = options.standardColumn && addMask({
+    x0: standardColumn.x0 + padding,
+    y0: bodyTop,
+    x1: standardColumn.x1 - padding,
+    y1: bodyBottom,
+  })
 
   let resultNumbers = 0
   if (options.resultNumbers) {
@@ -723,49 +738,33 @@ async function planAutomaticPage(
         if (isScanned) {
           const columnWidth = resultColumn.x1 - resultColumn.x0
           const sidePadding = columnWidth / 6
-          boxes.push({
+          if (addMask({
             x0: resultColumn.x0 + sidePadding,
             y0: bodyTop,
             x1: resultColumn.x1 - sidePadding,
             y1: bodyBottom,
-          })
-          resultNumbers = 1
+          })) resultNumbers = 1
         } else {
           const resultBoxes = collectResultBoxes(textLines, resultColumn, resultHeader.y1)
-          boxes.push(...resultBoxes)
-          resultNumbers = resultBoxes.length
+          for (const box of resultBoxes) if (addMask(box)) resultNumbers++
         }
       }
     }
   }
 
-  if (!boxes.length) {
-    return {
-      result: {
-        page: page.pageNumber,
-        kind: isScanned ? 'scanned' : 'text',
-        homepage: false,
-        standardColumn: Boolean(options.standardColumn),
-        resultNumbers,
-        modified: false,
-        note: '未生成遮盖区域',
-      },
-      boxes: [],
-    }
-  }
-
+  const modified = boxes.length > 0
   return {
-    result: {
+    result: reviewColumns({
       page: page.pageNumber,
       kind: isScanned ? 'scanned' : 'text',
       homepage: false,
-      standardColumn: Boolean(options.standardColumn),
+      standardColumn: standardMasked,
       resultNumbers,
-      modified: true,
-      note: isScanned ? '扫描页已 OCR 遮盖' : '文字页已遮盖',
-    },
+      modified,
+      note: !modified ? '未生成遮盖区域' : isScanned ? '扫描页已 OCR 遮盖' : '文字页已遮盖',
+    }, options),
     boxes,
-    mode: 'column',
+    mode: modified ? 'column' : undefined,
   }
 }
 

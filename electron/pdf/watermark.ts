@@ -7,6 +7,7 @@ import {
   PDFHexString,
   PDFImage,
   PDFName,
+  PDFNumber,
   PDFPage,
   PDFRef,
   PDFString,
@@ -42,31 +43,60 @@ function drawCenter(
   }
 }
 
-function drawWatermarkOnPage(
+function placeWatermark(page: PDFPage, watermark: WatermarkImage, layout: WatermarkLayout) {
+  const media = page.getMediaBox()
+  const crop = page.getCropBox()
+  const left = Math.max(media.x, crop.x)
+  const bottom = Math.max(media.y, crop.y)
+  const width = Math.min(media.x + media.width, crop.x + crop.width) - left
+  const height = Math.min(media.y + media.height, crop.y + crop.height) - bottom
+  const area = width > 0 && height > 0 ? { x: left, y: bottom, width, height } : media
+  const angle = page.getRotation().angle
+  const rotation = angle % 90 === 0 ? ((angle % 360) + 360) % 360 : 0
+  const swapped = rotation === 90 || rotation === 270
+  const userUnit = page.node.lookup(PDFName.of('UserUnit'))
+  const scale = userUnit instanceof PDFNumber ? userUnit.asNumber() : 1
+  const unit = Number.isFinite(scale) && scale > 0 ? scale : 1
+  const viewport = {
+    width: (swapped ? area.height : area.width) * unit,
+    height: (swapped ? area.width : area.height) * unit,
+  }
+  // Layout uses the same displayed page coordinates as the preview, before undoing page rotation.
+  const points = watermarkPoints(viewport, watermark.widthPt, watermark.heightPt, layout).map(({ cx, cy }) => {
+    const x = cx / unit
+    const y = cy / unit
+    if (rotation === 90) return { cx: area.x + area.width - y, cy: area.y + x }
+    if (rotation === 180) return { cx: area.x + area.width - x, cy: area.y + area.height - y }
+    if (rotation === 270) return { cx: area.x + y, cy: area.y + area.height - x }
+    return { cx: area.x + x, cy: area.y + y }
+  })
+  return {
+    points,
+    mark: {
+      ...watermark,
+      widthPt: watermark.widthPt / unit,
+      heightPt: watermark.heightPt / unit,
+      rotation: watermark.rotation + rotation,
+    },
+  }
+}
+
+function drawWatermarkAt(
   page: PDFPage,
   image: PDFImage,
   watermark: WatermarkImage,
-  layout: WatermarkLayout,
+  point: { cx: number; cy: number },
 ): void {
   const w = watermark.widthPt
   const h = watermark.heightPt
-  for (const point of watermarkPoints(page.getSize(), w, h, layout)) {
-    const origin = drawCenter(
-      w,
-      h,
-      point.cx,
-      point.cy,
-      watermark.rotation,
-    )
-    page.drawImage(image, {
-      x: origin.x,
-      y: origin.y,
-      width: w,
-      height: h,
-      opacity: Math.min(1, Math.max(0.05, watermark.opacity)),
-      rotate: degrees(watermark.rotation),
-    })
-  }
+  const origin = drawCenter(w, h, point.cx, point.cy, watermark.rotation)
+  page.drawImage(image, {
+    ...origin,
+    width: w,
+    height: h,
+    opacity: Math.min(1, Math.max(0.05, watermark.opacity)),
+    rotate: degrees(watermark.rotation),
+  })
 }
 
 function rotatedBounds(width: number, height: number, rotation: number): {
@@ -225,18 +255,11 @@ export async function processWatermarkPdf(
   pages.forEach((page, index) => {
     const pageNumber = index + 1
     if (!wantedPage(pageNumber, options, customPages)) return
-    if (options.editable) {
-      removeExistingWatermarks(page, doc)
-      for (const point of watermarkPoints(
-        page.getSize(),
-        options.watermark.widthPt,
-        options.watermark.heightPt,
-        options.layout,
-      )) {
-        addWatermarkAnnotation(doc, page, watermarkImage, options.watermark, point)
-      }
-    } else {
-      drawWatermarkOnPage(page, watermarkImage, options.watermark, options.layout)
+    const { mark, points } = placeWatermark(page, options.watermark, options.layout)
+    if (options.editable) removeExistingWatermarks(page, doc)
+    for (const point of points) {
+      if (options.editable) addWatermarkAnnotation(doc, page, watermarkImage, mark, point)
+      else drawWatermarkAt(page, watermarkImage, mark, point)
     }
     affected += 1
   })

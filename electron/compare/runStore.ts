@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type {
@@ -70,12 +70,14 @@ function sanitizeStamp(raw: unknown): CompareRunFileStamp | null {
   const name = cutText(raw.name, 300).trim()
   if (!filePath || !name) return null
   const folderHint = cutText(raw.folderHint, 300).trim()
+  const sha256 = typeof raw.sha256 === 'string' && /^[a-f0-9]{64}$/.test(raw.sha256) ? raw.sha256 : undefined
   return {
     path: filePath,
     name,
     size: toCount(raw.size),
     pageCount: toCount(raw.pageCount),
     ...(folderHint ? { folderHint } : {}),
+    ...(sha256 ? { sha256 } : {}),
   }
 }
 
@@ -172,6 +174,7 @@ export function saveCompareRunFile(
       authorizeStamp(files.b, authorize),
     ])
     if (!a || !b) return { ok: false, message: '只能保存本次选择的本地 PDF 文件' }
+    if (!a.stamp.sha256 || !b.stamp.sha256) return { ok: false, message: '缺少有效的比对文件指纹' }
     const result = sanitizeResult(raw.result)
     if (!result) return { ok: false, message: '比对结果过大或不合法，未保存历史快照' }
     const record: StoredCompareRun = {
@@ -213,11 +216,14 @@ export function restoreCompareRunFile(file: string, id: unknown): Promise<Compar
     const readSide = async (side: 'a' | 'b'): Promise<Uint8Array | null> => {
       const stamp = stored.files[side]
       const canonical = stored.canonical[side]
+      if (!stamp.sha256) return null
       try {
         const stat = await fs.lstat(stamp.path)
         if (!stat.isFile() || stat.size !== stamp.size) return null
         if (await fs.realpath(stamp.path) !== canonical) return null
-        return new Uint8Array(await fs.readFile(stamp.path))
+        const bytes = await fs.readFile(stamp.path)
+        if (bytes.length !== stamp.size || createHash('sha256').update(bytes).digest('hex') !== stamp.sha256) return null
+        return new Uint8Array(bytes)
       } catch {
         return null
       }

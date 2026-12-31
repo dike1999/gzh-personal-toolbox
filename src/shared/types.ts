@@ -397,6 +397,7 @@ export interface SpArchiveStats {
   noArchive: number
   uploadPlanned: number
   uploadSkipped: number
+  uploadPending: number
 }
 
 export interface SpArchiveRunResult {
@@ -620,7 +621,7 @@ export interface SettingsApi {
   importFile: (
     kind: 'legacy' | 'raProcess' | 'all',
     filePath: string,
-  ) => Promise<SensitiveSettingsResult>
+  ) => Promise<SensitiveSettingsResult | null>
   exportFile: () => Promise<LocalPathPickResult>
 }
 
@@ -632,6 +633,7 @@ export interface CiphertextPageResult {
   resultNumbers: number
   modified: boolean
   note: string
+  reviewItems?: Array<'标准要求' | '检验结果'>
 }
 
 export interface CiphertextAssemblePage {
@@ -733,6 +735,7 @@ export interface CompareRunFileStamp {
   size: number
   pageCount: number
   folderHint?: string
+  sha256?: string
 }
 
 export interface CompareRunReview {

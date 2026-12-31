@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
@@ -31,14 +32,16 @@ async function setup(t) {
 }
 
 async function makeRun(id, fileA, fileB, overrides = {}) {
-  const statA = await fs.stat(fileA)
-  const statB = await fs.stat(fileB)
+  const stamp = async (file) => {
+    const data = await fs.readFile(file)
+    return { path: file, name: path.basename(file), size: data.length, pageCount: 1, sha256: createHash('sha256').update(data).digest('hex') }
+  }
   return {
     id,
     at: Date.now(),
     files: {
-      a: { path: fileA, name: path.basename(fileA), size: statA.size, pageCount: 1 },
-      b: { path: fileB, name: path.basename(fileB), size: statB.size, pageCount: 1 },
+      a: await stamp(fileA),
+      b: await stamp(fileB),
     },
     result: { pageCount: 1, diffs: [{ id: 'd1', aText: '旧值', bText: '新值' }], pageDiffCounts: [1] },
     review: { reviewedIds: ['d1'], roleOverrides: [['d1', true]], suppressFixedSymbolDiffs: true },
@@ -114,6 +117,35 @@ test('restores results but reports missing or changed source files', async t => 
   const linked = await restoreCompareRunFile(store, 'run-missing')
   assert.equal(linked.ok, true)
   assert.deepEqual(linked.missing, ['A'])
+})
+
+test('同大小 PDF 内容变化后只恢复旧差异，不返回替换版', async t => {
+  const { fileA, fileB, store, authorize } = await setup(t)
+  const run = await makeRun('run-samesize', fileA, fileB)
+  // Save the stamp for the bytes used for comparison, not the file at the time of saving.
+  await fs.writeFile(fileA, '%PDF-1.4 Z')
+  assert.equal((await saveCompareRunFile(store, run, authorize)).ok, true)
+  const restored = await restoreCompareRunFile(store, run.id)
+  assert.deepEqual(restored.run.result, run.result)
+  assert.deepEqual(restored.missing, ['A'])
+  assert.equal(restored.bytesA, undefined)
+  assert.equal(Buffer.from(restored.bytesB).toString(), '%PDF-1.4 B')
+})
+
+test('未记录指纹的旧快照保留报告，但不加载未核验的 PDF', async t => {
+  const { fileA, fileB, store, authorize } = await setup(t)
+  const run = await makeRun('run-legacy', fileA, fileB)
+  delete run.files.a.sha256
+  delete run.files.b.sha256
+  assert.equal((await saveCompareRunFile(store, run, authorize)).ok, false)
+  await fs.mkdir(path.dirname(store), { recursive: true })
+  await fs.writeFile(store, JSON.stringify([{ ...run, canonical: { a: fileA, b: fileB } }]))
+  const restored = await restoreCompareRunFile(store, run.id)
+  assert.equal(restored.ok, true)
+  assert.deepEqual(restored.run.result, run.result)
+  assert.deepEqual(restored.missing, ['A', 'B'])
+  assert.equal(restored.bytesA, undefined)
+  assert.equal(restored.bytesB, undefined)
 })
 
 test('keeps only the newest thirty snapshots', async t => {

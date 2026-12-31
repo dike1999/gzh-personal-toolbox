@@ -54,7 +54,7 @@ export function registerAppConfigIpc(): void {
 
   handle(
     'settings:import',
-    async (_event, kind: unknown, filePath: unknown): Promise<SensitiveSettingsResult> => {
+    async (event, kind: unknown, filePath: unknown): Promise<SensitiveSettingsResult | null> => {
       if (
         (kind !== 'legacy' && kind !== 'raProcess' && kind !== 'all') ||
         typeof filePath !== 'string' ||
@@ -62,7 +62,21 @@ export function registerAppConfigIpc(): void {
       ) {
         throw new Error('导入参数不合法')
       }
-      return importSettingsFile(kind, filePath)
+      selectedJson = undefined
+      return importSettingsFile(kind, filePath, async modules => {
+        const options: Electron.MessageBoxOptions = {
+          type: 'warning',
+          title: '导入完整配置',
+          message: '导入将替换以下配置模块',
+          detail: `${modules.join('\n')}\n\n未列出的配置保持不变。`,
+          buttons: ['取消', '确认导入'],
+          defaultId: 0,
+          cancelId: 0,
+        }
+        const parent = BrowserWindow.fromWebContents(event.sender)
+        const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+        return result.response === 1
+      })
     },
   )
 

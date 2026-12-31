@@ -39,6 +39,14 @@ export interface SourceDoc {
   bytes: Uint8Array | null
 }
 
+async function hashCompareBytes(bytes: Uint8Array): Promise<string> {
+  const input = bytes.buffer instanceof ArrayBuffer
+    ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : new Uint8Array(bytes)
+  const digest = await crypto.subtle.digest('SHA-256', input)
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export interface CompareProgress {
   phase: 'read' | 'ocr' | 'compare'
   label: string
@@ -296,12 +304,14 @@ export function useFileCompare(): FileCompareModel {
       }
       const snapshotId = newRunId()
       try {
+        const [hashA, hashB] = await Promise.all([hashCompareBytes(a.bytes), hashCompareBytes(b.bytes)])
+        if (!current()) return
         const saved = await window.compareApi.saveRun({
           id: snapshotId,
           at: Date.now(),
           files: {
-            a: makeFileStamp({ path: a.path, name: a.name, size: a.bytes.byteLength, pageCount: nextResult.pageCountA }),
-            b: makeFileStamp({ path: b.path, name: b.name, size: b.bytes.byteLength, pageCount: nextResult.pageCountB }),
+            a: { ...makeFileStamp({ path: a.path, name: a.name, size: a.bytes.byteLength, pageCount: nextResult.pageCountA }), sha256: hashA },
+            b: { ...makeFileStamp({ path: b.path, name: b.name, size: b.bytes.byteLength, pageCount: nextResult.pageCountB }), sha256: hashB },
           },
           result: nextResult,
           review: { reviewedIds: [], roleOverrides: [], suppressFixedSymbolDiffs },
@@ -553,6 +563,9 @@ export function useFileCompare(): FileCompareModel {
       const nextA: SourceDoc = { path: run.files.a.path, name: run.files.a.name, bytes: bytesA }
       const nextB: SourceDoc = { path: run.files.b.path, name: run.files.b.name, bytes: bytesB }
       const missing = response.missing ?? []
+      const missingReason = missing.some((side) => !run.files[side === 'A' ? 'a' : 'b'].sha256)
+        ? '历史记录没有文件指纹，无法确认原文版本'
+        : '源文件已移动、删除或变更'
       const token = ++runIdRef.current
       const current = () => runIdRef.current === token
       setFileA(nextA)
@@ -561,7 +574,7 @@ export function useFileCompare(): FileCompareModel {
       setCompareToken((value) => value + 1)
       setCancelled(false)
       setError(missing.length
-        ? `源文件已移动、删除或变更：${missing.map((side) =>
+        ? `${missingReason}：${missing.map((side) =>
             `${side}（${side === 'A' ? run.files.a.name : run.files.b.name}）`).join('、')}。已展示历史比对结果，查看页面需重新选择文件。`
         : '')
       clearActive()

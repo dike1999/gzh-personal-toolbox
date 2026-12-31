@@ -24,6 +24,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
 
 const OCR_SCALE = 4
 const MAX_OCR_PIXELS = 12_000_000
+const CROP_INK_LUMA = 190
 const CONSERVATIVE_OCR = shouldUseConservativeOcr()
 const OCR_CONCURRENCY = CONSERVATIVE_OCR ? 1 : 2
 
@@ -483,7 +484,7 @@ function cleanCropBorders(image: ImageData): void {
     for (let x = 0; x < width; x += 1) {
       const offset = (y * width + x) * 4
       const luma = data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114
-      if (luma < 190) {
+      if (luma < CROP_INK_LUMA) {
         darkRows[y] += 1
         darkCols[x] += 1
         total += 1
@@ -528,6 +529,32 @@ function cleanCropBorders(image: ImageData): void {
       for (let dy = -1; dy <= 1; dy += 1) whiten(x, y + dy)
     }
   }
+}
+
+function hasUncoveredInk(image: ImageData, region: Box, knownBoxes: readonly Box[]): boolean {
+  const { data, width, height } = image
+  const sx = width / (region.x1 - region.x0)
+  const sy = height / (region.y1 - region.y0)
+  const boxes = knownBoxes.map(box => ({
+    x0: Math.max(0, Math.floor((box.x0 - region.x0) * sx)),
+    y0: Math.max(0, Math.floor((box.y0 - region.y0) * sy)),
+    x1: Math.min(width, Math.ceil((box.x1 - region.x0) * sx)),
+    y1: Math.min(height, Math.ceil((box.y1 - region.y0) * sy)),
+  })).filter(box => box.x0 < box.x1 && box.y0 < box.y1)
+  const covered = new Uint8Array(width)
+  for (let y = 0; y < height; y++) {
+    covered.fill(0)
+    for (const box of boxes) {
+      if (y >= box.y0 && y < box.y1) covered.fill(1, box.x0, box.x1)
+    }
+    for (let x = 0; x < width; x++) {
+      if (covered[x]) continue
+      const offset = (y * width + x) * 4
+      const luma = data[offset] * 0.299 + data[offset + 1] * 0.587 + data[offset + 2] * 0.114
+      if (luma < CROP_INK_LUMA) return true
+    }
+  }
+  return false
 }
 
 function overlapsAny(box: Box, others: Box[], ratio = 0.35): boolean {
@@ -706,7 +733,8 @@ async function extractPreparedDocument(
 ): Promise<DocumentData> {
   const checkboxesByPage: CheckboxModel[][] = []
   let activeCanvas: HTMLCanvasElement | null = null
-  let totalOcrRegions = ocrPlan.reduce((sum, regions, index) => sum + (sharedPages.has(drafts[index].page) ? 1 : regions.length), 0)
+  const totalOcrRegions = ocrPlan.reduce((sum, regions, index) =>
+    sum + regions.length + (sharedPages.has(drafts[index].page) ? 1 : 0), 0)
   try {
 
     if (totalOcrRegions > 0) {
@@ -756,7 +784,8 @@ async function extractPreparedDocument(
 
       if (canvas) {
         const pageCanvas = canvas
-        let regions = ocrPlan[index]
+        const regions = ocrPlan[index]
+        let knownBoxes: Box[] | undefined
         let cursor = 0
         let ocrFailed = false
         const processRegion = async (region: OcrRegionPlan, regionIndex: number) => {
@@ -773,6 +802,8 @@ async function extractPreparedDocument(
               const crop = cropRegion(pageCanvas, region.box, draft.width, draft.height, 4)
               if (!crop) break
               cleanCropBorders(crop.data)
+              // One recognized line is not enough to skip a crop containing other ink.
+              if (knownBoxes && !hasUncoveredInk(crop.data, crop.region, knownBoxes)) break
               const scaleX = crop.data.width / (crop.region.x1 - crop.region.x0)
               const scaleY = crop.data.height / (crop.region.y1 - crop.region.y0)
               try {
@@ -828,18 +859,14 @@ async function extractPreparedDocument(
           const runCount = draft.runs.length
           const before = doneOcr
           try {
-            await processRegion({ box: { x0: 0, y0: 0, x1: draft.width, y1: draft.height } }, 0)
+            await processRegion({ box: { x0: 0, y0: 0, x1: draft.width, y1: draft.height } }, -1)
           } catch (error) {
             if (isAbortError(error) || shouldStop?.()) throw error
           }
-          if (draft.runs.length > runCount) {
-            regions = []
-          } else {
-            // Preserve the original per-page OCR path if the common crop yielded no usable text.
-            doneOcr = before + 1
-            totalOcrRegions += regions.length
-            ocrFailed = false
-          }
+          if (draft.runs.length > runCount) knownBoxes = draft.runs.map(run => run.box)
+          // With no usable shared text, keep the original block recognition path unchanged.
+          doneOcr = before + 1
+          ocrFailed = false
         }
         const settled = await Promise.allSettled(
           Array.from({ length: Math.min(OCR_CONCURRENCY, Math.max(1, regions.length)) }, async () => {

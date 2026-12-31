@@ -113,7 +113,9 @@ export function useAppConfig(): AppConfigModel {
     const picked = await window.settingsApi.pickJson()
     if (picked.canceled) return
     try {
-      applyResult(await window.settingsApi.importFile('legacy', picked.path))
+      const next = await window.settingsApi.importFile('legacy', picked.path)
+      if (!next) return
+      applyResult(next)
       setMessage('用户配置已保存到应用存储')
     } catch (importError) {
       setError((importError as Error).message)
@@ -125,7 +127,9 @@ export function useAppConfig(): AppConfigModel {
     const picked = await window.settingsApi.pickJson()
     if (picked.canceled) return
     try {
-      applyResult(await window.settingsApi.importFile('raProcess', picked.path))
+      const next = await window.settingsApi.importFile('raProcess', picked.path)
+      if (!next) return
+      applyResult(next)
       setMessage('RA Process 规则已保存到应用存储')
     } catch (importError) {
       setError((importError as Error).message)
@@ -134,10 +138,13 @@ export function useAppConfig(): AppConfigModel {
 
   async function importAll() {
     setError('')
+    setMessage('')
     const picked = await window.settingsApi.pickJson()
     if (picked.canceled) return
     try {
-      applyResult(await window.settingsApi.importFile('all', picked.path))
+      const next = await window.settingsApi.importFile('all', picked.path)
+      if (!next) return
+      applyResult(next)
       setMessage('完整配置已保存到应用存储')
     } catch (importError) {
       setError((importError as Error).message)
